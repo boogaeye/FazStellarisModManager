@@ -20,6 +20,8 @@
     var techCatalog = Addons.TechCatalog ?? TechAddonCatalog.Empty;
     var techCount = TechnologiesView.Techs(settings).Count;
     var techsOn = settings.Technologies?.Enabled ?? true;
+    var vassalCatalog = Addons.VassalCatalog ?? VassalCatalog.Empty;
+    var vassalOn = settings.VassalTerms?.Enabled ?? true;
 }
 <div class="addons-page">
     <div class="head">
@@ -94,8 +96,8 @@
         <div class="grid">
             <div class="side">
                 <div class="muted small side-cap">Addons</div>
-                <div class="arow pick @(technologies ? "" : "sel")" role="button" tabindex="0" aria-pressed="@(technologies ? "false" : "true")"
-                     @onclick="() => Show(technologies: false)" @onkeydown="e => ShowKey(e, technologies: false)">
+                <div class="arow pick @(section == Section.Marketplace ? "sel" : "")" role="button" tabindex="0" aria-pressed="@(section == Section.Marketplace ? "true" : "false")"
+                     @onclick="() => Show(Section.Marketplace)" @onkeydown="e => ShowKey(e, Section.Marketplace)">
                     <span class="aico">⚖</span>
                     <div class="grow">
                         Marketplace
@@ -104,8 +106,8 @@
                     <button class="sw sm @(marketOn ? "on" : "") @(readOnly ? "ro" : "")" role="switch" aria-checked="@(marketOn ? "true" : "false")"
                             aria-label="Marketplace" disabled="@readOnly" @onclick="ToggleMarketplace" @onclick:stopPropagation="true"></button>
                 </div>
-                <div class="arow pick @(technologies ? "sel" : "")" role="button" tabindex="0" aria-pressed="@(technologies ? "true" : "false")"
-                     @onclick="() => Show(technologies: true)" @onkeydown="e => ShowKey(e, technologies: true)">
+                <div class="arow pick @(section == Section.Technologies ? "sel" : "")" role="button" tabindex="0" aria-pressed="@(section == Section.Technologies ? "true" : "false")"
+                     @onclick="() => Show(Section.Technologies)" @onkeydown="e => ShowKey(e, Section.Technologies)">
                     <span class="aico tech">🧪</span>
                     <div class="grow">
                         Technologies
@@ -114,6 +116,16 @@
                     <button class="sw sm @(techsOn ? "on" : "") @(readOnly ? "ro" : "")" role="switch" aria-checked="@(techsOn ? "true" : "false")"
                             aria-label="Technologies" disabled="@readOnly" @onclick="ToggleTechnologies" @onclick:stopPropagation="true"></button>
                 </div>
+                <div class="arow pick @(section == Section.VassalTerms ? "sel" : "")" role="button" tabindex="0" aria-pressed="@(section == Section.VassalTerms ? "true" : "false")"
+                     @onclick="() => Show(Section.VassalTerms)" @onkeydown="e => ShowKey(e, Section.VassalTerms)">
+                    <span class="aico vassal">👑</span>
+                    <div class="grow">
+                        Vassal Terms
+                        <div class="muted small">@VassalTermsView.Summary(settings.VassalTerms)</div>
+                    </div>
+                    <button class="sw sm @(vassalOn ? "on" : "") @(readOnly ? "ro" : "")" role="switch" aria-checked="@(vassalOn ? "true" : "false")"
+                            aria-label="Vassal Terms" disabled="@readOnly" @onclick="ToggleVassalTerms" @onclick:stopPropagation="true"></button>
+                </div>
                 <div class="arow soon">
                     <span class="aico">＋</span>
                     <div class="small">More addons later</div>
@@ -121,9 +133,13 @@
             </div>
 
             <div class="main">
-                @if (technologies)
+                @if (section == Section.Technologies)
                 {
                     <TechnologiesEditor Settings="settings" Catalog="techCatalog" ReadOnly="readOnly" OnEdit="e => Edit(e.Change, e.Now)" />
+                }
+                else if (section == Section.VassalTerms)
+                {
+                    <VassalTermsEditor Settings="settings" Catalog="vassalCatalog" Market="catalog" ReadOnly="readOnly" OnEdit="e => Edit(e.Change, e.Now)" />
                 }
                 else
                 {
@@ -350,6 +366,8 @@
 }
 
 @code {
+    enum Section { Marketplace, Technologies, VassalTerms }
+
     const int SliderMin = 50;
     const int SliderMax = 5000;
     static readonly AddonSettings Off = new();
@@ -363,7 +381,7 @@
     bool disposed;
     bool loading; // the list or the catalog is being read for this page
     bool previewing;
-    bool technologies; // the Technologies addon is shown, else the Marketplace
+    Section section; // the addon shown
 
     ResourceFilter filter = ResourceFilter.All;
     bool showHidden;
@@ -549,13 +567,15 @@
 
     void ToggleTechnologies() => Edit(s => TechnologiesView.EditTechnologies(s, t => t with { Enabled = !t.Enabled }), now: true);
 
+    void ToggleVassalTerms() => Edit(s => VassalTermsView.EditVassal(s, v => v with { Enabled = !v.Enabled }), now: true);
+
     void ToggleStockRule() => Edit(s => MarketplaceView.EditMarket(s, m => m with { GalacticMarketNeedsStock = !m.GalacticMarketNeedsStock }), now: true);
 
-    void Show(bool technologies) => this.technologies = technologies;
+    void Show(Section section) => this.section = section;
 
-    void ShowKey(KeyboardEventArgs e, bool technologies)
+    void ShowKey(KeyboardEventArgs e, Section section)
     {
-        if (e.Key is "Enter" or " ") Show(technologies);
+        if (e.Key is "Enter" or " ") Show(section);
     }
 
     void SetMaxBase(ChangeEventArgs e)
