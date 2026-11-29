@@ -11,13 +11,14 @@ public sealed record AddonSettings(bool Enabled = false, MarketplaceSettings? Ma
     VassalTermsSettings? VassalTerms = null)
 {
     /// <summary>
-    /// True when Faz Addons may have something to build: addons are on, and the Marketplace sets values or Technologies holds techs. Apply
-    /// builds it only then; values equal to the game's or techs with errors can still leave nothing to load (see <see cref="AddonOutput.HasChanges"/>).
+    /// True when Faz Addons may have something to build: addons are on, and the Marketplace sets values, Technologies holds techs or Vassal
+    /// Terms holds custom types, groups or changes. Apply builds it only then; values equal to the game's or items with errors can still leave
+    /// nothing to load (see <see cref="AddonOutput.HasChanges"/>).
     /// </summary>
     [JsonIgnore]
     public bool MayChangeGame => ActiveAddons.Count > 0;
 
-    /// <summary>The names of the addons that may change the game (see <see cref="MayChangeGame"/>): "Marketplace", "Technologies"; none while addons are off.</summary>
+    /// <summary>The names of the addons that may change the game (see <see cref="MayChangeGame"/>): "Marketplace", "Technologies", "Vassal Terms"; none while addons are off.</summary>
     [JsonIgnore]
     public IReadOnlyList<string> ActiveAddons
     {
@@ -27,6 +28,7 @@ public sealed record AddonSettings(bool Enabled = false, MarketplaceSettings? Ma
             if (!Enabled) return names;
             if (Marketplace is { Enabled: true, ChangeCount: > 0 }) names.Add("Marketplace");
             if (Technologies is { Enabled: true, Techs.Count: > 0 }) names.Add("Technologies");
+            if (VassalTerms is { Enabled: true, IsEmpty: false }) names.Add("Vassal Terms");
             return names;
         }
     }
@@ -208,6 +210,10 @@ public sealed record VassalTermsSettings(
     IReadOnlyList<ResourceGroup>? Groups = null,
     IReadOnlyList<GroupEdit>? BaseGroupEdits = null)
 {
+    /// <summary>No custom types or groups and no changes to built-in ones.</summary>
+    [JsonIgnore]
+    public bool IsEmpty => (Types?.Count ?? 0) + (BaseTypeEdits?.Count ?? 0) + (Groups?.Count ?? 0) + (BaseGroupEdits?.Count ?? 0) == 0;
+
     public bool Equals(VassalTermsSettings? other) =>
         other is not null && Enabled == other.Enabled && Items.Same(Types, other.Types) && Items.Same(BaseTypeEdits, other.BaseTypeEdits)
         && Items.Same(Groups, other.Groups) && Items.Same(BaseGroupEdits, other.BaseGroupEdits);

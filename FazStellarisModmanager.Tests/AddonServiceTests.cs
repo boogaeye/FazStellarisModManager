@@ -285,6 +285,28 @@ public class AddonServiceTests
     }
 
     [Fact]
+    public async Task Preview_includes_the_vassal_terms()
+    {
+        var (fake, manager) = Create();
+        using var _cleanup = fake;
+        const string game = "lib/steamapps/common/Stellaris/";
+        fake.Write(game + VassalFixture.TermsFile, VassalFixture.Terms);
+        fake.Write(game + VassalFixture.ValuesFile, VassalFixture.Values);
+        fake.Write(game + VassalFixture.PresetsFile, VassalFixture.Presets);
+        fake.Write(game + VassalFixture.SpritesFile, VassalFixture.Sprites);
+        var addons = new AddonService(manager);
+        await addons.BuildCatalogAsync(LocalList());
+        var type = new SubjectType("preset_faz_mining", "Mining", "", "", "GFX_diplomacy_status_is_tributary", "preset_tributary",
+            Contribution: [new GroupRange("resource_subsidies_basic", 0.3, 0.75, 0.3)]);
+
+        var output = addons.Preview(new AddonSettings(Enabled: true, VassalTerms: new VassalTermsSettings(Types: [type])))!;
+
+        Assert.True(output.HasChanges);
+        Assert.StartsWith("preset_faz_mining = {", System.Text.Encoding.UTF8.GetString(output.Get(AddonBuilder.VassalPresetsPath)!));
+        Assert.Contains("agreement_preset = preset_faz_mining } # Faz Addons", System.Text.Encoding.UTF8.GetString(output.Get(VassalFixture.ValuesFile)!));
+    }
+
+    [Fact]
     public async Task Outside_a_session_the_effective_settings_are_this_PCs_own()
     {
         var (fake, manager) = Create(saved: Sample());

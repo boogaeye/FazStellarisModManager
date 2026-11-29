@@ -93,6 +93,71 @@ public static class ScriptTextEditor
     }
 
     /// <summary>
+    /// The direct entries of the block whose '{' is at <paramref name="open"/>, in order (nested blocks are entries, not looked into), and the
+    /// position of its matching '}' (the text's length when it is never closed). Empty, with Close -1, when no '{' token starts at
+    /// <paramref name="open"/>. Malformed entries ("a = }" or "a = =") are skipped.
+    /// </summary>
+    public static (IReadOnlyList<ScriptEntrySpan> Entries, int Close) BlockEntries(string text, int open)
+    {
+        var t = Tokenize(text);
+        var o = FindToken(t, open);
+        if (o < 0 || t[o].Kind != Kind.Open) return ([], -1);
+        var close = Matching(t, o);
+        int End(int closeToken) => closeToken < t.Count ? t[closeToken].End : text.Length;
+
+        var entries = new List<ScriptEntrySpan>();
+        for (var i = o + 1; i < close; i++)
+        {
+            var kind = t[i].Kind;
+            if (kind == Kind.Open)
+            {
+                var end = Matching(t, i);
+                entries.Add(new ScriptEntrySpan(null, t[i].Start, t[i].Start, End(end), true));
+                i = end;
+                continue;
+            }
+            if (kind is not (Kind.Word or Kind.Quoted)) continue;
+            if (i + 1 >= close || t[i + 1].Kind != Kind.Op)
+            {
+                entries.Add(new ScriptEntrySpan(null, t[i].Start, t[i].Start, t[i].End, false));
+                continue;
+            }
+            var v = i + 2;
+            if (v >= close) break;
+            if (t[v].Kind == Kind.Open)
+            {
+                var end = Matching(t, v);
+                entries.Add(new ScriptEntrySpan(Text(text, t[i]), t[i].Start, t[v].Start, End(end), true));
+                i = end;
+            }
+            else if (t[v].Kind is Kind.Word or Kind.Quoted)
+            {
+                entries.Add(new ScriptEntrySpan(Text(text, t[i]), t[i].Start, t[v].Start, t[v].End, false));
+                i = v;
+            }
+            else
+            {
+                i++; // malformed: skip the key and its operator
+            }
+        }
+        return (entries, close < t.Count ? t[close].Start : text.Length);
+    }
+
+    // Index of the token starting at position, or -1.
+    static int FindToken(List<Token> t, int position)
+    {
+        int lo = 0, hi = t.Count - 1;
+        while (lo <= hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (t[mid].Start == position) return mid;
+            if (t[mid].Start < position) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return -1;
+    }
+
+    /// <summary>
     /// Sets "name = value" in every top-level block named <paramref name="blockKey"/>: replaces the value (a token, or a whole { } block) of each
     /// of the block's direct "name" entries, or, when it has none, inserts the line ending, a tab and "name = value" right after the '{'.
     /// Returns the same instance when no block has that name.
@@ -232,3 +297,10 @@ public static class ScriptTextEditor
         return list;
     }
 }
+
+/// <summary>
+/// One direct entry of a block in script text (see <see cref="ScriptTextEditor.BlockEntries"/>): "key op value" with its <see cref="Key"/> as
+/// written (quotes removed), or a bare item (word, quoted string or anonymous block) with a null key. <see cref="Start"/> is where it begins
+/// (its key, or the item); its value spans [<see cref="ValueStart"/>, <see cref="ValueEnd"/>), from '{' to past '}' when <see cref="IsBlock"/>.
+/// </summary>
+public sealed record ScriptEntrySpan(string? Key, int Start, int ValueStart, int ValueEnd, bool IsBlock);

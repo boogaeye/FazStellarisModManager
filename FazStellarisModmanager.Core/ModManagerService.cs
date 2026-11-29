@@ -133,7 +133,8 @@ public sealed class ModManagerService
 
     // Builds Faz Addons from the game and the list's mods and writes it, when the settings can change the game. Returns whether it should
     // load; a missing game folder or an IO problem is a warning instead (the folder may be left part-written, but it isn't loaded), as are
-    // custom techs left out for errors. The catalogs are read from the mod files alone (no names, icons or modifiers.log), as errors need.
+    // custom techs and vassal terms left out for errors. The catalogs are read from the mod files alone (no names, icons or modifiers.log),
+    // as errors need.
     static (bool Applied, string? Warning) WriteAddons(ResolvedPaths paths, ModList list, AddonSettings? settings)
     {
         if (settings is not { MayChangeGame: true }) return (false, null);
@@ -146,8 +147,9 @@ public sealed class ModManagerService
             sources = TechSources.Build(gameDir, paths.UserDir, list, new List<string>());
             var market = settings.Marketplace is { Enabled: true, ChangeCount: > 0 } ? MarketCatalog.Build(sources) : MarketCatalog.Empty;
             var techs = settings.Technologies is { Enabled: true, Techs.Count: > 0 } ? TechAddonCatalog.Build(sources) : TechAddonCatalog.Empty;
-            notAdded = NotAddedTechs(settings.Technologies?.Techs ?? [], techs);
-            var output = AddonBuilder.Build(market, techs, settings, GameVersion.Read(gameDir));
+            var vassal = settings.VassalTerms is { Enabled: true, IsEmpty: false } ? VassalCatalog.Build(sources) : VassalCatalog.Empty;
+            notAdded = NotAdded(settings, techs, vassal);
+            var output = AddonBuilder.Build(new AddonCatalogs(market, techs, vassal), settings, GameVersion.Read(gameDir));
             if (!output.HasChanges) return (false, notAdded);
             AddonMod.Write(paths.UserDir, output);
             return (true, notAdded);
@@ -162,22 +164,50 @@ public sealed class ModManagerService
         }
     }
 
-    // "Not added (fix on the Addons tab): Name (first error); …." for the custom techs the build leaves out, or null.
-    static string? NotAddedTechs(IReadOnlyList<CustomTech> all, TechAddonCatalog catalog)
+    // "Not added (fix on the Addons tab): Name (first error); …." for the custom techs and vassal terms items the build leaves out (of the
+    // addons that are on), or null.
+    static string? NotAdded(AddonSettings settings, TechAddonCatalog techs, VassalCatalog vassal)
     {
-        if (all.Count == 0) return null;
+        var skipped = new List<string>();
+        if (settings.Technologies is { Enabled: true, Techs: { Count: > 0 } all }) skipped.AddRange(NotAddedTechs(all, techs));
+        if (settings.VassalTerms is { Enabled: true } terms) skipped.AddRange(NotAddedVassalTerms(terms, vassal));
+        return skipped.Count == 0 ? null : "Not added (fix on the Addons tab): " + string.Join("; ", skipped) + ".";
+    }
+
+    // "Name (first error)" for each custom tech the build leaves out.
+    static IEnumerable<string> NotAddedTechs(IReadOnlyList<CustomTech> all, TechAddonCatalog catalog)
+    {
         var buildable = TechValidator.Buildable(all, catalog);
-        var skipped = all
+        return all
             .Where(t => !buildable.Any(b => ReferenceEquals(b, t)))
             .Select(t =>
             {
-                var name = string.IsNullOrWhiteSpace(t.Name) ? (t.Key.Length > 0 ? t.Key : "Unnamed technology") : t.Name.Trim();
-                var error = TechValidator.Validate(t, all, catalog).FirstOrDefault(i => i.Level == TechIssueLevel.Error)?.Message ?? "it has errors";
-                return $"{name} ({error.TrimEnd('.')})";
+                var error = TechValidator.Validate(t, all, catalog).FirstOrDefault(i => i.Level == TechIssueLevel.Error)?.Message;
+                return Skipped(Label(t.Name, t.Key, "Unnamed technology"), error);
             })
             .ToList();
-        return skipped.Count == 0 ? null : "Not added (fix on the Addons tab): " + string.Join("; ", skipped) + ".";
     }
+
+    // "Name (first error)" for each custom type and group, and "changes to key (first error)" for each change to a built-in one, that the
+    // build leaves out.
+    static IEnumerable<string> NotAddedVassalTerms(VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        var check = VassalValidator.Check(settings, catalog);
+        static IEnumerable<string> Of<T>(IReadOnlyList<T>? items, IReadOnlyList<IReadOnlyList<VassalIssue>> issues, Func<T, string> label) =>
+            (items ?? []).Select((item, i) => (item, error: issues[i].FirstOrDefault(x => x.Level == TechIssueLevel.Error)))
+                .Where(x => x.error is not null)
+                .Select(x => Skipped(label(x.item), x.error!.Message));
+        return Of(settings.Types, check.Types, t => Label(t.Name, t.Key, "Unnamed subject type"))
+            .Concat(Of(settings.BaseTypeEdits, check.TypeEdits, e => "changes to " + e.Type))
+            .Concat(Of(settings.Groups, check.Groups, g => Label(g.Name, g.Key, "Unnamed resource group")))
+            .Concat(Of(settings.BaseGroupEdits, check.GroupEdits, e => "changes to " + e.Group))
+            .ToList();
+    }
+
+    static string Label(string? name, string? key, string unnamed) =>
+        !string.IsNullOrWhiteSpace(name) ? name.Trim() : !string.IsNullOrEmpty(key) ? key : unnamed;
+
+    static string Skipped(string label, string? error) => $"{label} ({(error ?? "it has errors").TrimEnd('.')})";
 
     /// <summary>Dupe groups (clashing descriptor names) with at least one member in the list. Uses the last <see cref="RefreshLibrary"/>.</summary>
     public IReadOnlyList<DupeGroup> DupesIn(ModList list)

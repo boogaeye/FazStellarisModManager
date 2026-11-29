@@ -407,6 +407,77 @@ public class ModManagerServiceTests
         Assert.True(File.Exists(AddonFile(fake, AddonBuilder.TechPath)));
     }
 
+    // Vassal terms: the synthetic Overlord's terms, values, presets and subject icons, and a custom subject type that uses them.
+    static void AddVassalGame(FakeInstall fake)
+    {
+        const string game = "lib/steamapps/common/Stellaris/";
+        fake.Write(game + VassalFixture.TermsFile, VassalFixture.Terms);
+        fake.Write(game + VassalFixture.ValuesFile, VassalFixture.Values);
+        fake.Write(game + VassalFixture.PresetsFile, VassalFixture.Presets);
+        fake.Write(game + VassalFixture.SpritesFile, VassalFixture.Sprites);
+    }
+
+    static readonly SubjectType Mining = new("preset_faz_mining", "Mining", "Mines.", "", "GFX_diplomacy_status_is_tributary", "preset_tributary",
+        Terms: new Dictionary<string, string> { ["subject_expand"] = "subject_can_expand" },
+        Contribution: [new GroupRange("resource_subsidies_basic", 0.3, 0.75, 0.3)], RequirementsFrom: "preset_tributary");
+
+    static AddonSettings Vassal(VassalTermsSettings vassal) => new(Enabled: true, VassalTerms: vassal);
+
+    [Fact]
+    public void Apply_builds_the_valid_vassal_terms_loads_Faz_Addons_and_names_the_items_left_out()
+    {
+        using var fake = new FakeInstall();
+        AddVassalGame(fake);
+        var svc = WithAddons(fake, Vassal(new VassalTermsSettings(
+            Types: [Mining with { Key = "preset_faz_broken", Name = "Broken", Icon = "nope" }, Mining],
+            BaseGroupEdits: [new GroupEdit("resource_subsidies_nope", Weight: 2)])));
+
+        var result = svc.Apply(LocalList());
+
+        Assert.True(result.AddonsApplied);
+        Assert.Equal("Not added (fix on the Addons tab): Broken (Unknown icon 'nope': it isn't a subject icon sprite); "
+            + "changes to resource_subsidies_nope (Unknown resource group 'resource_subsidies_nope').", result.AddonWarning);
+        Assert.Equal(new[] { "mod/local.mod", "mod/faz_addons.mod" }, DlcLoadFile.Read(fake.UserDir).EnabledMods);
+        var presets = File.ReadAllText(AddonFile(fake, AddonBuilder.VassalPresetsPath));
+        Assert.StartsWith("preset_faz_mining = {", presets);
+        Assert.DoesNotContain("preset_faz_broken", presets);
+        Assert.Contains("modifier = { set = 0.3 agreement_preset = preset_faz_mining } # Faz Addons", File.ReadAllText(AddonFile(fake, VassalFixture.ValuesFile)));
+        Assert.Contains("preset_faz_mining:0 " + (char)34 + "Mining" + (char)34, File.ReadAllText(AddonFile(fake, AddonBuilder.VassalLocalisationPath)));
+    }
+
+    [Fact]
+    public void Apply_with_only_broken_vassal_terms_does_not_load_Faz_Addons_and_says_why()
+    {
+        using var fake = new FakeInstall();
+        AddVassalGame(fake);
+        var svc = WithAddons(fake, Vassal(new VassalTermsSettings(Types: [Mining with { Name = " " }])));
+
+        var result = svc.Apply(LocalList());
+
+        Assert.False(result.AddonsApplied);
+        Assert.Equal("Not added (fix on the Addons tab): preset_faz_mining (The name is empty).", result.AddonWarning);
+        Assert.Equal(new[] { "mod/local.mod" }, DlcLoadFile.Read(fake.UserDir).EnabledMods);
+    }
+
+    [Fact]
+    public void Apply_names_the_items_left_out_only_for_the_addons_that_are_on()
+    {
+        using var fake = new FakeInstall();
+        AddTechGame(fake);
+        AddVassalGame(fake);
+        var svc = WithAddons(fake, NanitesOnMarket() with
+        {
+            Technologies = new TechnologiesSettings(Enabled: false, Techs: [Patronage with { Category = "nonsense" }]),
+            VassalTerms = new VassalTermsSettings(Enabled: false, Types: [Mining with { Icon = "nope" }]),
+        });
+
+        var result = svc.Apply(LocalList());
+
+        Assert.True(result.AddonsApplied);
+        Assert.Null(result.AddonWarning);
+        Assert.False(File.Exists(AddonFile(fake, AddonBuilder.VassalPresetsPath)));
+    }
+
     [Fact]
     public void Apply_never_loads_Faz_Addons_from_the_list_itself()
     {

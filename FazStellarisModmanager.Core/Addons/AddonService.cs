@@ -111,9 +111,11 @@ public sealed class AddonService
         }
     }
 
-    /// <summary>The files Apply would write with these settings (market changes and custom techs) for the list of <see cref="Catalog"/>; null before the first build.</summary>
+    /// <summary>The files Apply would write with these settings (market changes, custom techs and vassal terms) for the list of <see cref="Catalog"/>; null before the first build.</summary>
     public AddonOutput? Preview(AddonSettings settings) =>
-        _catalog is { } catalog ? AddonBuilder.Build(catalog, _techCatalog ?? TechAddonCatalog.Empty, settings, _gameVersion) : null;
+        _catalog is { } catalog
+            ? AddonBuilder.Build(new AddonCatalogs(catalog, _techCatalog ?? TechAddonCatalog.Empty, _vassalCatalog ?? VassalCatalog.Empty), settings, _gameVersion)
+            : null;
 
     MarketCatalog? Cached(ModList list) => _catalog is { } catalog && _catalogStamp == Stamp(list) ? catalog : null;
 
