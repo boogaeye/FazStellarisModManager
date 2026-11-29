@@ -4,10 +4,11 @@ namespace FazStellarisModmanager.Core.Addons;
 
 /// <summary>
 /// The addons built into the generated Faz Addons mod; off by default. The addons are the <see cref="Marketplace"/> (null means its
-/// defaults: on, nothing changed) and the custom <see cref="Technologies"/> (null means none). Throughout, a null value means "unchanged
-/// from the game".
+/// defaults: on, nothing changed), the custom <see cref="Technologies"/> (null means none) and the <see cref="VassalTerms"/> (null means
+/// none). Throughout, a null value means "unchanged from the game".
 /// </summary>
-public sealed record AddonSettings(bool Enabled = false, MarketplaceSettings? Marketplace = null, TechnologiesSettings? Technologies = null)
+public sealed record AddonSettings(bool Enabled = false, MarketplaceSettings? Marketplace = null, TechnologiesSettings? Technologies = null,
+    VassalTermsSettings? VassalTerms = null)
 {
     /// <summary>
     /// True when Faz Addons may have something to build: addons are on, and the Marketplace sets values or Technologies holds techs. Apply
@@ -194,7 +195,115 @@ public sealed record CustomTech(
 /// <summary>One effect of a custom tech: modifier key and value (per level on repeatables).</summary>
 public sealed record TechModifier(string Key, double Value);
 
-// Value equality for the settings' lists: the same items in the same order, an empty list being the same as none.
+/// <summary>
+/// Overlord's subject agreements: the custom subject types (agreement presets) and resource groups (Contribution term values) Faz Addons
+/// adds, in the order they are listed and built, plus changes to the game's own: the contribution ranges and defaults of built-in types
+/// (<see cref="BaseTypeEdits"/>) and the resources and value weight of built-in groups (<see cref="BaseGroupEdits"/>). Compares by value,
+/// including the lists (an empty list equals null). <see cref="VassalValidator"/> says what can be built.
+/// </summary>
+public sealed record VassalTermsSettings(
+    bool Enabled = true,
+    IReadOnlyList<SubjectType>? Types = null,
+    IReadOnlyList<TypeEdit>? BaseTypeEdits = null,
+    IReadOnlyList<ResourceGroup>? Groups = null,
+    IReadOnlyList<GroupEdit>? BaseGroupEdits = null)
+{
+    public bool Equals(VassalTermsSettings? other) =>
+        other is not null && Enabled == other.Enabled && Items.Same(Types, other.Types) && Items.Same(BaseTypeEdits, other.BaseTypeEdits)
+        && Items.Same(Groups, other.Groups) && Items.Same(BaseGroupEdits, other.BaseGroupEdits);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Enabled, Types?.Count ?? 0, BaseTypeEdits?.Count ?? 0, Groups?.Count ?? 0, BaseGroupEdits?.Count ?? 0);
+}
+
+/// <summary>
+/// A subject type's contribution range for one resource group, as fractions of the subject's monthly production (positive: the subject pays
+/// the overlord; negative: the overlord pays the subject), and the value an agreement starts at. The game allows multiples of 0.05 between
+/// -0.75 and 0.75.
+/// </summary>
+public sealed record GroupRange(string Group, double Min, double Max, double Default = 0);
+
+/// <summary>
+/// One custom subject type (an agreement preset). <see cref="Icon"/> is a sprite name; <see cref="CopiedFrom"/> is the preset it was copied
+/// from (informational); <see cref="Terms"/> maps discrete terms to their default values; <see cref="Contribution"/> has one entry per resource
+/// group the type may use (groups without one aren't allowed); <see cref="RequirementsFrom"/> is the preset whose potential is copied ("" means
+/// anyone may offer it). Compares by value, including the terms and ranges (an empty map or list equals null).
+/// </summary>
+public sealed record SubjectType(
+    string Key, string Name, string Description, string Flavor, string Icon,
+    string CopiedFrom,
+    IReadOnlyDictionary<string, string>? Terms = null,
+    IReadOnlyList<GroupRange>? Contribution = null,
+    string RequirementsFrom = "",
+    bool PlayersCanPick = true,  // false -> hidden = yes
+    bool AiProposes = true,      // false -> should_ai_use_for_proposals = no
+    int OverlordWeight = 50, int SubjectWeight = 50)
+{
+    public bool Equals(SubjectType? other) =>
+        other is not null && Key == other.Key && Name == other.Name && Description == other.Description && Flavor == other.Flavor
+        && Icon == other.Icon && CopiedFrom == other.CopiedFrom && Items.Same(Terms, other.Terms) && Items.Same(Contribution, other.Contribution)
+        && RequirementsFrom == other.RequirementsFrom && PlayersCanPick == other.PlayersCanPick && AiProposes == other.AiProposes
+        && OverlordWeight == other.OverlordWeight && SubjectWeight == other.SubjectWeight;
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Key);
+        hash.Add(Name);
+        hash.Add(Description);
+        hash.Add(Flavor);
+        hash.Add(Icon);
+        hash.Add(CopiedFrom);
+        hash.Add(Terms?.Count ?? 0);
+        hash.Add(Contribution?.Count ?? 0);
+        hash.Add(RequirementsFrom);
+        hash.Add(PlayersCanPick);
+        hash.Add(AiProposes);
+        hash.Add(OverlordWeight);
+        hash.Add(SubjectWeight);
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary>New contribution ranges and defaults for a built-in subject type (preset key), one entry per resource group it changes.</summary>
+public sealed record TypeEdit(string Type, IReadOnlyList<GroupRange> Contribution)
+{
+    public bool Equals(TypeEdit? other) => other is not null && Type == other.Type && Items.Same(Contribution, other.Contribution);
+
+    public override int GetHashCode() => HashCode.Combine(Type, Contribution?.Count ?? 0);
+}
+
+/// <summary>
+/// One custom resource group (a Contribution term value): the resources it covers, its value weight (subsidy_multiplier), the range for the
+/// subject types without an entry of their own, and the presets whose agreements show it (null or empty: all). Compares by value.
+/// </summary>
+public sealed record ResourceGroup(
+    string Key, string Name, IReadOnlyList<string> Resources,
+    double Weight = 1, double BaseMin = 0, double BaseMax = 0,
+    IReadOnlyList<string>? ShownFor = null)
+{
+    public bool Equals(ResourceGroup? other) =>
+        other is not null && Key == other.Key && Name == other.Name && Items.Same(Resources, other.Resources) && Weight.Equals(other.Weight)
+        && BaseMin.Equals(other.BaseMin) && BaseMax.Equals(other.BaseMax) && Items.Same(ShownFor, other.ShownFor);
+
+    public override int GetHashCode() => HashCode.Combine(Key, Name, Resources?.Count ?? 0, Weight, BaseMin, BaseMax, ShownFor?.Count ?? 0);
+}
+
+/// <summary>
+/// Changes to a built-in resource group: its resources (null leaves them as they are; an empty list takes them all out, so here an empty list
+/// differs from null) and its value weight (null: unchanged).
+/// </summary>
+public sealed record GroupEdit(string Group, IReadOnlyList<string>? Resources = null, double? Weight = null)
+{
+    public bool Equals(GroupEdit? other) =>
+        other is not null && Group == other.Group && (Resources is null) == (other.Resources is null) && Items.Same(Resources, other.Resources)
+        && Weight.Equals(other.Weight);
+
+    public override int GetHashCode() => HashCode.Combine(Group, Resources?.Count ?? -1, Weight);
+}
+
+// Value equality for the settings' lists and maps: the same items in the same order (for a map: the same keys with the same values), an
+// empty one being the same as none.
 file static class Items
 {
     public static bool Same<T>(IReadOnlyList<T>? a, IReadOnlyList<T>? b)
@@ -203,6 +312,15 @@ file static class Items
         if (a is null || b is null) return true;
         for (var i = 0; i < a.Count; i++)
             if (!EqualityComparer<T>.Default.Equals(a[i], b[i])) return false;
+        return true;
+    }
+
+    public static bool Same(IReadOnlyDictionary<string, string>? a, IReadOnlyDictionary<string, string>? b)
+    {
+        if ((a?.Count ?? 0) != (b?.Count ?? 0)) return false;
+        if (a is null || b is null) return true;
+        foreach (var (key, value) in a)
+            if (!b.TryGetValue(key, out var other) || value != other) return false;
         return true;
     }
 }

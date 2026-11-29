@@ -19,6 +19,9 @@ public sealed class SpriteIndex
 
     public SpriteInfo? Find(string name) => _sprites.TryGetValue(name, out var s) ? s : null;
 
+    /// <summary>Every sprite with a texture, in no particular order.</summary>
+    public IEnumerable<SpriteInfo> All => _sprites.Values;
+
     public static SpriteIndex Build(IReadOnlyList<ContentSource> sources, ICollection<string> warnings, CancellationToken ct = default)
     {
         var files = new Dictionary<string, (ContentSource Source, string Rel)>(StringComparer.OrdinalIgnoreCase);

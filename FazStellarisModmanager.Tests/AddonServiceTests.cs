@@ -197,6 +197,32 @@ public class AddonServiceTests
     }
 
     [Fact]
+    public async Task Builds_the_vassal_catalog_with_names_and_subject_icons()
+    {
+        var (fake, manager) = Create();
+        using var _cleanup = fake;
+        const string game = "lib/steamapps/common/Stellaris/";
+        fake.Write(game + VassalFixture.TermsFile, VassalFixture.Terms);
+        fake.Write(game + VassalFixture.ValuesFile, VassalFixture.Values);
+        fake.Write(game + VassalFixture.PresetsFile, VassalFixture.Presets);
+        fake.Write(game + VassalFixture.SpritesFile, VassalFixture.Sprites);
+        fake.Write(game + "localisation/english/v_l_english.yml", "l_english:" + Lf + " preset_vassal:0 " + (char)34 + "Vassal" + (char)34 + Lf);
+        var icon = Path.Combine(fake.GameDir, "gfx", "interface", "icons", "diplomacy", "diplomacy_isvassal.dds");
+        Directory.CreateDirectory(Path.GetDirectoryName(icon)!);
+        File.WriteAllBytes(icon, DdsBuilder.Bgra32(1, 1, (5, 5, 5, 255)));
+        var addons = new AddonService(manager);
+
+        Assert.Null(addons.VassalCatalog);
+        await addons.BuildCatalogAsync(LocalList());
+        var vassal = addons.VassalCatalog!;
+
+        Assert.Equal("Vassal", vassal.FindPreset("preset_vassal")!.Name);
+        Assert.Equal(["resource_subsidies_basic", "resource_subsidies_advanced", "resource_subsidies_strategic", "resource_subsidies_unity"], vassal.Groups.Select(g => g.Key));
+        Assert.Equal(["energy", "nanites"], vassal.Resources);
+        Assert.StartsWith("data:image/png;base64,", await vassal.IconUriAsync("GFX_diplomacy_status_is_vassal"));
+    }
+
+    [Fact]
     public async Task Concurrent_builds_for_the_same_list_share_one_catalog()
     {
         var (fake, manager) = Create();
@@ -220,6 +246,7 @@ public class AddonServiceTests
         Assert.Contains("Settings", ex.Message);
         Assert.Null(addons.Catalog);
         Assert.Null(addons.TechCatalog);
+        Assert.Null(addons.VassalCatalog);
         Assert.False(addons.IsBuilding);
         Assert.Null(addons.Progress);
     }

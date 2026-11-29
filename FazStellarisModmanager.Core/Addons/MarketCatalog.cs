@@ -218,7 +218,7 @@ public sealed class MarketCatalog
         }
     }
 
-    static byte[] ReadBytes(ContentSource source, string rel)
+    internal static byte[] ReadBytes(ContentSource source, string rel)
     {
         using var stream = source.Open(rel);
         using var copy = new MemoryStream();
@@ -227,7 +227,7 @@ public sealed class MarketCatalog
     }
 
     // As ContentSource.ReadText: UTF-8 unless a byte order mark says otherwise.
-    static string Decode(byte[] bytes)
+    internal static string Decode(byte[] bytes)
     {
         using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd();

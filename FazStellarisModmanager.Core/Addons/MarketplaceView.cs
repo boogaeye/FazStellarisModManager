@@ -38,7 +38,7 @@ public sealed record ResourceRow(
 
 public enum ResourceFilter { All, OnMarket, OffMarket, Changed }
 
-public sealed record ResourceGroup(string Name, IReadOnlyList<ResourceRow> Rows);
+public sealed record ResourceRowGroup(string Name, IReadOnlyList<ResourceRow> Rows);
 
 /// <summary>Display and edit helpers for the Marketplace on the Addons tab. Pure: the page saves the edited settings through <see cref="AddonService.Save"/>.</summary>
 public static class MarketplaceView
@@ -110,11 +110,11 @@ public static class MarketplaceView
         rows.Count(r => Matches(r, filter, showHidden, null));
 
     /// <summary>The rows that show, by group in <see cref="GroupOrder"/> (empty groups left out), each keeping the catalog's order.</summary>
-    public static IReadOnlyList<ResourceGroup> Group(IEnumerable<ResourceRow> rows, ResourceFilter filter, bool showHidden, string? search)
+    public static IReadOnlyList<ResourceRowGroup> Group(IEnumerable<ResourceRow> rows, ResourceFilter filter, bool showHidden, string? search)
     {
         var shown = rows.Where(r => Matches(r, filter, showHidden, search)).ToList();
         return GroupOrder
-            .Select(name => new ResourceGroup(name, shown.Where(r => GroupOf(r.Resource) == name).ToList()))
+            .Select(name => new ResourceRowGroup(name, shown.Where(r => GroupOf(r.Resource) == name).ToList()))
             .Where(g => g.Rows.Count > 0)
             .ToList();
     }

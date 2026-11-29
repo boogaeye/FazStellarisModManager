@@ -25,7 +25,9 @@ public static class AddonSettingsStore
 
     /// <summary>
     /// Without "key": null and blank keys, which a hand-edited file or a session host can send; neither means anything. The same goes for
-    /// null techs and null items in a tech's lists; a tech's null texts become empty (which the validator reports).
+    /// null techs and null items in a tech's lists; a tech's null texts become empty (which the validator reports). Vassal terms are cleaned
+    /// the same way: null types, groups, edits, ranges and list items are dropped, null texts become empty, and terms with a null or blank
+    /// key or a null value are dropped.
     /// </summary>
     internal static AddonSettings Clean(AddonSettings s)
     {
@@ -40,6 +42,21 @@ public static class AddonSettingsStore
         {
             var techs = (technologies.Techs ?? []).Where(t => (CustomTech?)t is not null).Select(Clean).ToList();
             s = s with { Technologies = technologies with { Techs = techs.Count == 0 ? null : techs } };
+        }
+        if (s.VassalTerms is { } vassal)
+        {
+            s = s with
+            {
+                VassalTerms = vassal with
+                {
+                    Types = Kept(vassal.Types?.Where(t => (SubjectType?)t is not null).Select(Clean)),
+                    BaseTypeEdits = Kept(vassal.BaseTypeEdits?.Where(e => (TypeEdit?)e is not null)
+                        .Select(e => e with { Type = e.Type ?? "", Contribution = Ranges(e.Contribution) ?? [] })),
+                    Groups = Kept(vassal.Groups?.Where(g => (ResourceGroup?)g is not null).Select(Clean)),
+                    BaseGroupEdits = Kept(vassal.BaseGroupEdits?.Where(e => (GroupEdit?)e is not null)
+                        .Select(e => e with { Group = e.Group ?? "", Resources = e.Resources?.Where(r => (string?)r is not null).ToList() })),
+                },
+            };
         }
         return s;
     }
@@ -56,6 +73,36 @@ public static class AddonSettingsStore
         Prerequisites = Kept(t.Prerequisites?.Where(p => (string?)p is not null)),
         Modifiers = Kept(t.Modifiers?.Where(m => (TechModifier?)m is not null).Select(m => m with { Key = m.Key ?? "" })),
     };
+
+    static SubjectType Clean(SubjectType t)
+    {
+        var terms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in (t.Terms ?? new Dictionary<string, string>()).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            if (!string.IsNullOrWhiteSpace(key) && (string?)value is not null) terms[key] = value;
+        return t with
+        {
+            Key = t.Key ?? "",
+            Name = t.Name ?? "",
+            Description = t.Description ?? "",
+            Flavor = t.Flavor ?? "",
+            Icon = t.Icon ?? "",
+            CopiedFrom = t.CopiedFrom ?? "",
+            Terms = terms.Count == 0 ? null : terms,
+            Contribution = Ranges(t.Contribution),
+            RequirementsFrom = t.RequirementsFrom ?? "",
+        };
+    }
+
+    static ResourceGroup Clean(ResourceGroup g) => g with
+    {
+        Key = g.Key ?? "",
+        Name = g.Name ?? "",
+        Resources = g.Resources?.Where(r => (string?)r is not null).ToList() ?? [],
+        ShownFor = Kept(g.ShownFor?.Where(p => (string?)p is not null)),
+    };
+
+    static IReadOnlyList<GroupRange>? Ranges(IReadOnlyList<GroupRange>? ranges) =>
+        Kept(ranges?.Where(r => (GroupRange?)r is not null).Select(r => r with { Group = r.Group ?? "" }));
 
     static IReadOnlyList<T>? Kept<T>(IEnumerable<T>? items) => items?.ToList() is { Count: > 0 } list ? list : null;
 }

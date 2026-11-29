@@ -100,4 +100,31 @@ public class ScriptTextEditorTests
 
         Assert.Equal(crlf ? Crlf : Lf, ScriptTextEditor.LineEnding(text));
     }
+
+    [Fact]
+    public void Inner_block_texts_are_the_raw_contents_of_each_blocks_last_direct_entry()
+    {
+        var text = MarketFixture.LfText("""
+            # p = { potential = { in a comment } }
+            p = {
+            	potential = { a = 1 }
+            	sub = { potential = { nested = yes } }
+            	potential = {
+            		b = "} brace" # }
+            	}
+            }
+            q = { potential = { x } }
+            r = { other = { } }
+            q = { y = 1 }
+            "s" = { potential = { } }
+            """);
+
+        var texts = ScriptTextEditor.InnerBlockTexts(text, "POTENTIAL");
+
+        Assert.Equal(["p", "s"], texts.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Lf + Tab + Tab + "b = " + Q + "} brace" + Q + " # }" + Lf + Tab, texts["P"]);
+        Assert.Equal(" ", texts["s"]);
+        Assert.Equal(" x ", ScriptTextEditor.InnerBlockTexts("q = { potential = { x }", "potential")["q"]);
+        Assert.Equal(" x", ScriptTextEditor.InnerBlockTexts("q = { potential = { x", "potential")["q"]);
+    }
 }

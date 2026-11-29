@@ -32,6 +32,67 @@ public static class ScriptTextEditor
     }
 
     /// <summary>
+    /// The raw text between the braces of each top-level block's last direct "name = { … }" entry, by the block's key (ignoring case). As in
+    /// the parser, a later block with the same key replaces an earlier one, so a key whose last block has no such entry is left out. An
+    /// unclosed block runs to the end of the text.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> InnerBlockTexts(string text, string name)
+    {
+        var tokens = Tokenize(text);
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var depth = 0;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var kind = tokens[i].Kind;
+            if (kind == Kind.Open) { depth++; continue; }
+            if (kind == Kind.Close) { if (depth > 0) depth--; continue; }
+            if (depth != 0 || kind is not (Kind.Word or Kind.Quoted)) continue;
+            if (i + 2 >= tokens.Count || tokens[i + 1].Kind != Kind.Op || tokens[i + 2].Kind != Kind.Open) continue;
+            var key = Text(text, tokens[i]);
+            var close = Matching(tokens, i + 2);
+            var inner = InnerBlocks(tokens, i + 2, close, name, text);
+            if (inner.Count == 0)
+            {
+                result.Remove(key);
+            }
+            else
+            {
+                var (open, end) = inner[^1];
+                result[key] = text[tokens[open].End..(end < tokens.Count ? tokens[end].Start : text.Length)];
+            }
+            i = close;
+        }
+        return result;
+    }
+
+    // Token indexes of the '{' and matching '}' of the block's direct "name op {" entries; nested blocks are skipped.
+    static List<(int Open, int Close)> InnerBlocks(List<Token> t, int open, int close, string name, string text)
+    {
+        var blocks = new List<(int, int)>();
+        for (var i = open + 1; i < close; i++)
+        {
+            if (t[i].Kind == Kind.Open)
+            {
+                i = Matching(t, i);
+                continue;
+            }
+            if (t[i].Kind is not (Kind.Word or Kind.Quoted) || i + 2 >= close || t[i + 1].Kind != Kind.Op) continue;
+            var v = i + 2;
+            if (t[v].Kind == Kind.Open)
+            {
+                var end = Matching(t, v);
+                if (Text(text, t[i]).Equals(name, StringComparison.OrdinalIgnoreCase)) blocks.Add((v, end));
+                i = end;
+            }
+            else if (t[v].Kind is Kind.Word or Kind.Quoted)
+            {
+                i = v;
+            }
+        }
+        return blocks;
+    }
+
+    /// <summary>
     /// Sets "name = value" in every top-level block named <paramref name="blockKey"/>: replaces the value (a token, or a whole { } block) of each
     /// of the block's direct "name" entries, or, when it has none, inserts the line ending, a tab and "name = value" right after the '{'.
     /// Returns the same instance when no block has that name.
