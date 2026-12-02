@@ -81,6 +81,50 @@ public class SessionServiceTests
         Assert.Equal(new[] { "mod/ugc_111.mod", "mod/local.mod" }, DlcLoadFile.Read(client.Fake.UserDir).EnabledMods);
     }
 
+    // A local mod with code for the native loader: mod/nat.mod, native/mod.json and a dll of the given bytes.
+    static void AddNativeMod(Rig rig, string dllBytes)
+    {
+        rig.Fake.Write("user/mod/nat.mod", "name=" + '"' + "Nat" + '"' + (char)10 + "path=" + '"' + "mod/nat" + '"' + (char)10);
+        rig.Fake.Write("user/mod/nat/native/mod.json", "{" + '"' + "id" + '"' + ":" + '"' + "nat" + '"' + "," + '"' + "name" + '"' + ":" + '"' + "Nat" + '"' + ","
+            + '"' + "dll" + '"' + ":" + '"' + "nat.dll" + '"' + "}");
+        rig.Fake.Write("user/mod/nat/native/nat.dll", dllBytes);
+        rig.Manager.DefaultUserDir = () => rig.Fake.UserDir;
+    }
+
+    [Fact]
+    public async Task A_different_dll_in_a_native_mod_shows_as_a_content_mismatch()
+    {
+        await using var host = new Rig("Hosty", "[\"mod/local.mod\",\"mod/nat.mod\"]");
+        await using var client = new Rig("Cli", "[\"mod/local.mod\",\"mod/nat.mod\"]");
+        AddNativeMod(host, "host code");
+        AddNativeMod(client, "other code");
+
+        await host.Session.HostAsync(0);
+        await client.Session.JoinAsync("127.0.0.1", host.Session.HostPort!.Value);
+
+        var unit = client.Session.MyDiff!.Mods.Single(m => m.Key == "local:nat.mod");
+        Assert.Equal(UnitStatus.ContentMismatch, unit.Status);
+        Assert.Contains(client.Session.MySnapshot!.Mods.Single(m => m.Key == "local:nat.mod").Files, f => f.Path == "native/nat.dll");
+    }
+
+    [Fact]
+    public async Task Match_host_never_approves_code_and_reports_the_mod_it_left_out()
+    {
+        await using var host = new Rig("Hosty", "[\"mod/local.mod\",\"mod/nat.mod\"]");
+        await using var client = new Rig("Cli", "[\"mod/local.mod\"]");
+        AddNativeMod(host, "code");
+        AddNativeMod(client, "code");
+        await host.Session.HostAsync(0);
+        await client.Session.JoinAsync("127.0.0.1", host.Session.HostPort!.Value);
+
+        await client.Session.MatchHostAsync();
+
+        Assert.Equal(new[] { "mod/local.mod" }, DlcLoadFile.Read(client.Fake.UserDir).EnabledMods);
+        Assert.Contains("Nat (code not approved)", client.Session.LastLauncherWarning);
+        Assert.False(File.Exists(Path.Combine(client.Fake.UserDir, "snl", "approved.json")));
+        Assert.False(client.Session.MyDiff!.IsMatch);
+    }
+
     [Fact]
     public async Task Cancelled_match_does_not_leave_the_host_showing_busy()
     {

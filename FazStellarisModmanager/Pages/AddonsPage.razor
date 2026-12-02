@@ -653,7 +653,7 @@
             try
             {
                 var result = Manager.Apply(list);
-                var message = $"Applied {list.Mods.Count} mods" + (result.AddonsApplied ? " with Faz Addons" : "") + " to dlc_load.json"
+                var message = $"Applied {list.Mods.Count - result.NativeLeftOut} mods" + (result.AddonsApplied ? " with Faz Addons" : "") + " to dlc_load.json"
                     + (result.BackupPath is null ? "." : $" (backup: {Path.GetFileName(result.BackupPath)}).")
                     + (result.LauncherPlaysetSet ? " Set as the active Paradox launcher playset." : "");
                 (status, error) = result.Warning is { } warning ? (message + " " + warning, true) : (message, false);

@@ -2,6 +2,7 @@ using FazStellarisModmanager.Core.Addons;
 using FazStellarisModmanager.Core.Game;
 using FazStellarisModmanager.Core.Library;
 using FazStellarisModmanager.Core.Lists;
+using FazStellarisModmanager.Core.Native;
 using FazStellarisModmanager.Core.Paths;
 using FazStellarisModmanager.Core.Technology;
 
@@ -13,11 +14,14 @@ public sealed record ResolvedPaths(string UserDir, string? GameDir, string? Work
 /// What Apply did: the dlc_load.json backup, whether the launcher playset was set, and a launcher problem to show (null if none).
 /// <see cref="AddonsApplied"/>: Faz Addons was built and loaded after every mod. <see cref="AddonWarning"/>: why it wasn't although the
 /// addon settings change the game, and the custom techs left out for errors (null if there was no problem).
+/// <see cref="NativeWarning"/>: the mods with code that were left out of dlc_load.json and why, and a missing native loader (null if neither);
+/// <see cref="NativeLeftOut"/> is how many mods that was.
 /// </summary>
-public sealed record ApplyResult(string? BackupPath, bool LauncherPlaysetSet, string? LauncherWarning, bool AddonsApplied = false, string? AddonWarning = null)
+public sealed record ApplyResult(string? BackupPath, bool LauncherPlaysetSet, string? LauncherWarning, bool AddonsApplied = false, string? AddonWarning = null,
+    string? NativeWarning = null, int NativeLeftOut = 0)
 {
-    /// <summary>The launcher and addon warnings together, or null when there are none.</summary>
-    public string? Warning => string.Join(" ", new[] { LauncherWarning, AddonWarning }.OfType<string>()) is { Length: > 0 } w ? w : null;
+    /// <summary>The launcher, addon and native warnings together, or null when there are none.</summary>
+    public string? Warning => string.Join(" ", new[] { LauncherWarning, AddonWarning, NativeWarning }.OfType<string>()) is { Length: > 0 } w ? w : null;
 }
 
 /// <summary>Stateful facade the UI talks to: settings, installed-mod library, saved lists, apply and launch. Mutating calls are serialized; property reads return the last published state.</summary>
@@ -44,6 +48,44 @@ public sealed class ModManagerService
 
     /// <summary>Problems (unreadable descriptors, etc.) from the last <see cref="RefreshLibrary"/>.</summary>
     public IReadOnlyList<string> LibraryErrors { get; private set; } = [];
+
+    /// <summary>The user folder the game and the native loader use; native mods only work when the manager uses the same one.</summary>
+    public Func<string> DefaultUserDir { get; set; } = GameLocator.DefaultUserDir;
+
+    /// <summary>False when Settings point the manager at another user folder than the game's own.</summary>
+    public bool UserDirIsDefault
+    {
+        get
+        {
+            try
+            {
+                return string.Equals(Trimmed(Resolve().UserDir), Trimmed(DefaultUserDir()), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException) { return false; }
+
+            static string Trimmed(string dir) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+        }
+    }
+
+    /// <summary>Whether each mod of the list carries code and may run it, read fresh from disk (see <see cref="NativeCheck.Check"/>).</summary>
+    public List<NativeModStatus> CheckNative(ModList list) => NativeCheck.Check(list, Resolve().UserDir, UserDirIsDefault);
+
+    /// <summary>
+    /// Records the user's agreement to run the code of these mods, exactly as it was when <see cref="CheckNative"/> hashed it. Entries
+    /// that are not waiting for approval (not native, Workshop, broken) are ignored.
+    /// </summary>
+    public void ApproveNative(IEnumerable<NativeModStatus> accepted)
+    {
+        var add = accepted
+            .Where(s => s is { Status: NativeStatus.NeedsApproval, Info: { Manifest: not null, Sha256: not null } })
+            .Select(s => new NativeApproval(s.Entry.DescriptorRel, s.Info!.Manifest!.Dll, s.Info.Sha256!))
+            .ToList();
+        lock (_gate) NativeApprovals.Approve(Resolve().UserDir, add);
+    }
+
+    /// <summary>True when the Stellaris Native Loader (version.dll and snl.dll) is in the game folder.</summary>
+    public static bool NativeLoaderInstalled(string gameDir) =>
+        File.Exists(Path.Combine(gameDir, "version.dll")) && File.Exists(Path.Combine(gameDir, "snl.dll"));
 
     public ResolvedPaths Resolve()
     {
@@ -119,6 +161,11 @@ public sealed class ModManagerService
             var user = paths.UserDir;
             // Faz Addons is never a mod of the list: it is appended below when built.
             var mods = list with { Mods = list.Mods.Where(m => !AddonMod.IsAddon(m.DescriptorRel)).ToList() };
+            // A mod whose code may not run is left out whole: its script must not load without its code.
+            var native = NativeCheck.Check(mods, user, UserDirIsDefault);
+            var off = native.Where(s => s.Status is not (NativeStatus.NotNative or NativeStatus.Ok)).ToList();
+            if (off.Count > 0) mods = mods with { Mods = mods.Mods.Where(m => !off.Any(s => ReferenceEquals(s.Entry, m))).ToList() };
+            var nativeWarning = NativeWarningFor(off, native.Count(s => s.Status == NativeStatus.Ok), paths.GameDir);
             var (addonsApplied, addonWarning) = WriteAddons(paths, mods, EffectiveAddons());
             var load = mods.ToDlcLoad();
             if (addonsApplied) load.EnabledMods.Add(AddonMod.DescriptorRel);
@@ -127,8 +174,22 @@ public sealed class ModManagerService
             var warnings = new List<string>();
             if (sync.Warning is { } w) warnings.Add(w);
             if (sync.Skipped.Count > 0) warnings.Add("Not added to the launcher playset (descriptor missing): " + string.Join(", ", sync.Skipped) + ".");
-            return new ApplyResult(backup, sync.Written, warnings.Count == 0 ? null : string.Join(" ", warnings), addonsApplied, addonWarning);
+            return new ApplyResult(backup, sync.Written, warnings.Count == 0 ? null : string.Join(" ", warnings), addonsApplied, addonWarning, nativeWarning, off.Count);
         }
+    }
+
+    // "Left out of the game: A (code not approved), B (...)." plus how to approve and the missing-loader note, or null.
+    static string? NativeWarningFor(List<NativeModStatus> off, int enabled, string? gameDir)
+    {
+        var parts = new List<string>();
+        if (off.Count > 0)
+        {
+            parts.Add("Left out of the game: " + string.Join(", ", off.Select(s => $"{s.Entry.Name} ({s.Reason})")) + ".");
+            if (off.Any(s => s.Status == NativeStatus.NeedsApproval)) parts.Add("Approve a mod's code with Apply on the Mods tab.");
+        }
+        if (enabled > 0 && gameDir is not null && !NativeLoaderInstalled(gameDir))
+            parts.Add($"The native loader is not installed in the game folder, so the code of {enabled} native {(enabled == 1 ? "mod" : "mods")} will not run.");
+        return parts.Count == 0 ? null : string.Join(" ", parts);
     }
 
     // Builds Faz Addons from the game and the list's mods and writes it, when the settings can change the game. Returns whether it should

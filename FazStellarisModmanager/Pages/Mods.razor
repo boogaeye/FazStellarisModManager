@@ -82,6 +82,20 @@
                 {
                     <span class="badge missing">not installed</span>
                 }
+                @if (mod?.Native is { } native)
+                {
+                    var (nativeStatus, nativeReason) = NativeCheck.StatusOf(mod, approvals, userDirIsDefault);
+                    <span class="badge native" title="This mod carries a program (@(native.Manifest?.Dll ?? "a dll")) that the Stellaris Native Loader runs inside the game.">Native</span>
+                    <span class="badge" title="Program code">code</span>
+                    @if (native.HasContent)
+                    {
+                        <span class="badge" title="Game script or assets, which change the checksum">content</span>
+                    }
+                    @if (nativeStatus != NativeStatus.Ok)
+                    {
+                        <span class="badge missing" title="Apply keeps this mod out of the game, script included, because its code would not run.">off: @nativeReason</span>
+                    }
+                }
                 @if (ConflictsOf(e) is { IsHeavy: true } heavy)
                 {
                     <button class="warnbadge" title="@heavy.Percent% of this mod's files are overwritten by mods later in the list"
@@ -144,6 +158,10 @@
     <DupeDialog Groups="dupeGroups" InListRels="ListRels()" ConfirmText="@(afterDupes is null ? "Keep selected" : "Fix and apply")"
                 OnConfirm="ConfirmDupes" OnClose="() => { dupeGroups = null; afterDupes = null; }" />
 }
+@if (approving is not null)
+{
+    <NativeApprovalDialog Mods="approving" OnConfirm="ConfirmApproval" OnClose="() => { approving = null; afterApproval = null; }" />
+}
 @if (updating is not null)
 {
     <UpdateModsDialog Mods="updating" ListName="@listName" FolderOf="ContentFolderOf" OnClose="CloseUpdate" />
@@ -176,6 +194,12 @@
     Dictionary<string, DupeGroup> dupeByRel = new(StringComparer.OrdinalIgnoreCase);
     IReadOnlyList<DupeGroup>? dupeGroups;  // the dupe dialog is open with these groups
     Func<string?>? afterDupes;             // what runs after the renames (Apply); null when opened from a badge
+
+    // Native mods (mods that carry a dll): the approvals on disk, for the row badges, and the approval dialog opened by Apply.
+    List<NativeApproval> approvals = [];
+    bool userDirIsDefault = true;
+    IReadOnlyList<NativeModStatus>? approving;  // the approval dialog is open for these
+    Action? afterApproval;                      // the apply that opened it
 
     // File-conflict results for the list as it was when last analyzed (by entry reference); shown until a newer run finishes.
     Dictionary<ModListEntry, ModConflicts> conflicts = new(ReferenceEqualityComparer.Instance);
@@ -268,6 +292,7 @@
         dupeByRel = new(StringComparer.OrdinalIgnoreCase);
         foreach (var g in DupeConflicts.Find(Manager.Library))
             foreach (var m in g.Mods) dupeByRel.TryAdd(m.DescriptorRel, g);
+        ReloadApprovals();
 
         iconRun?.Cancel();
         iconRun?.Dispose();
@@ -481,9 +506,46 @@
         return $"Loaded list '{name}'.";
     });
 
-    void Apply() => ApplyFixingDupes(DoApply);
+    void Apply() => ApproveThen(() => ApplyFixingDupes(DoApply));
 
-    void ApplyAndLaunch() => ApplyFixingDupes(DoApplyAndLaunch);
+    void ApplyAndLaunch() => ApproveThen(() => ApplyFixingDupes(DoApplyAndLaunch));
+
+    void ReloadApprovals()
+    {
+        userDirIsDefault = Manager.UserDirIsDefault;
+        try { approvals = NativeApprovals.Load(Manager.Resolve().UserDir); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException) { approvals = []; }
+    }
+
+    // Mods in the list whose code is new or has changed must be approved before they may load: ask, then run the apply. Mods the
+    // user does not approve are left out by Apply itself, which says so.
+    void ApproveThen(Action apply)
+    {
+        List<NativeModStatus>? pending = null;
+        Run(() =>
+        {
+            pending = Manager.CheckNative(Build()).Where(s => s.Status == NativeStatus.NeedsApproval).ToList();
+            return null;
+        });
+        if (pending is null) return; // the check failed: Run put the error in the status
+        if (pending.Count == 0) apply();
+        else (approving, afterApproval) = (pending, apply);
+    }
+
+    void ConfirmApproval(IReadOnlyList<NativeModStatus> accepted)
+    {
+        var apply = afterApproval;
+        (approving, afterApproval) = (null, null);
+        var recorded = false;
+        Run(() =>
+        {
+            Manager.ApproveNative(accepted);
+            recorded = true;
+            return null;
+        });
+        ReloadApprovals();
+        if (recorded) apply?.Invoke();
+    }
 
     // When mods in the list share their name with another descriptor, Stellaris would skip them: ask which copies keep
     // the name and rename the others first (the dialog then runs the apply).
@@ -530,7 +592,7 @@
         }
         confirmEmpty = false;
         var result = Manager.Apply(Build());
-        var message = $"Applied {current.Count} mods" + (result.AddonsApplied ? " with Faz Addons" : "") + " to dlc_load.json"
+        var message = $"Applied {current.Count - result.NativeLeftOut} mods" + (result.AddonsApplied ? " with Faz Addons" : "") + " to dlc_load.json"
             + (result.BackupPath is null ? "." : $" (backup: {Path.GetFileName(result.BackupPath)}).")
             + (result.LauncherPlaysetSet ? " Set as the active Paradox launcher playset." : "");
         if (result.Warning is { } warning)

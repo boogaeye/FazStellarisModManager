@@ -50,6 +50,12 @@ input, select { background: var(--bg); color: var(--text); border: 1px solid var
 .badge.workshop { color: var(--accent); }
 .badge.local { color: var(--warn); }
 .badge.missing { color: var(--danger); }
+.badge.native { color: #c9b6ff; background: #2a2440; border: 1px solid #4d3f80; }
+.modal.native-modal { width: min(720px, 94vw); max-height: 86vh; }
+.modal.native-modal p { margin: 0; }
+.native-list { overflow-y: auto; display: flex; flex-direction: column; gap: .5rem; }
+.native-row { display: grid; grid-template-columns: auto 1fr; gap: .6rem; align-items: start; padding: .5rem; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.native-row .sub { color: var(--muted); font-size: .75rem; word-break: break-all; }
 
 #blazor-error-ui { background: lightyellow; color: #000; bottom: 0; box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2); display: none; left: 0; padding: 0.6rem 1.25rem 0.7rem 1.25rem; position: fixed; width: 100%; z-index: 1000; }
 #blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: 3.5rem; top: 0.5rem; }

@@ -1,4 +1,5 @@
 using FazStellarisModmanager.Core.Descriptors;
+using FazStellarisModmanager.Core.Native;
 
 namespace FazStellarisModmanager.Core.Library;
 
@@ -79,6 +80,7 @@ public static class ModLibrary
             {
                 var d = ModDescriptor.Load(file);
                 var key = ModKeys.For(rel);
+                var content = ResolveContent(userDir, d);
                 result.Add(new InstalledMod(
                     key,
                     d.Name ?? Path.GetFileNameWithoutExtension(file),
@@ -86,10 +88,11 @@ public static class ModLibrary
                     d.RemoteFileId,
                     d.Version,
                     d.SupportedVersion,
-                    ResolveContent(userDir, d),
+                    content,
                     ModKeys.WorkshopId(key) is not null ? ModSource.Workshop : ModSource.Local,
                     d.Tags,
-                    d.Picture));
+                    d.Picture,
+                    NativeInfo.Read(content)));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {

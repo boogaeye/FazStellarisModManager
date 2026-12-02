@@ -1,0 +1,71 @@
+<div class="modal-backdrop" @onmousedown="() => downOnBackdrop = true" @onclick="BackdropClick">
+    <div class="modal native-modal" tabindex="-1" @ref="dialog" @onclick:stopPropagation @onmousedown:stopPropagation @onmousedown="() => downOnBackdrop = false" @onkeydown="Key">
+        <div class="modal-head">
+            <h2>Mods that run code</h2>
+            <button class="small" title="Close" @onclick="Close">✕</button>
+        </div>
+        <p class="status error">These mods contain a program (a .dll file), not only game script. It runs inside Stellaris with your rights on this PC and can do anything you can do. Tick a mod only if you trust where it came from.</p>
+        <p class="muted">A mod you leave unticked stays in your list but is kept out of the game, script included, until you approve it. You are asked again whenever a mod's file changes.</p>
+        <div class="native-list">
+            @foreach (var s in Mods)
+            {
+                var item = s;
+                var info = s.Info!;
+                <label class="native-row">
+                    <input type="checkbox" checked="@accepted.Contains(item)" @onchange="e => Set(item, e.Value is true)" />
+                    <div>
+                        <div><b>@s.Entry.Name</b> <span class="muted">@(info.Manifest!.Version is { Length: > 0 } v ? "v" + v : "")@(info.Manifest.Author is { Length: > 0 } a ? " by " + a : "")</span></div>
+                        @if (info.Manifest.Description is { Length: > 0 } d)
+                        {
+                            <div>@d</div>
+                        }
+                        <div class="sub">@info.DllPath</div>
+                        <div class="sub" title="@info.Sha256">SHA-256 @info.Sha256![..16]…</div>
+                    </div>
+                </label>
+            }
+        </div>
+        <div class="modal-actions">
+            <button @onclick="Close">Cancel</button>
+            <button class="primary" @onclick="Confirm">@(accepted.Count == 0 ? "Apply without them" : $"Approve {accepted.Count} and apply")</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    bool downOnBackdrop;
+
+    async Task BackdropClick()
+    {
+        if (downOnBackdrop) await Close();
+        downOnBackdrop = false;
+    }
+
+    /// <summary>The list's mods whose code waits for approval (each with a readable mod.json and a hashed dll).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<NativeModStatus> Mods { get; set; } = [];
+    /// <summary>The mods the user ticked (possibly none); the caller records the approvals and goes on with Apply.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<NativeModStatus>> OnConfirm { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    ElementReference dialog;
+
+    // Nothing is ticked to begin with: agreeing to run code is something the user does, not something they fail to undo.
+    readonly HashSet<NativeModStatus> accepted = new(ReferenceEqualityComparer.Instance);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await dialog.FocusAsync(); // so Escape closes it
+    }
+
+    void Set(NativeModStatus s, bool on)
+    {
+        if (on) accepted.Add(s);
+        else accepted.Remove(s);
+    }
+
+    Task Confirm() => OnConfirm.InvokeAsync(Mods.Where(accepted.Contains).ToList());
+
+    Task Close() => OnClose.InvokeAsync();
+
+    Task Key(KeyboardEventArgs e) => e.Key == "Escape" ? Close() : Task.CompletedTask;
+}

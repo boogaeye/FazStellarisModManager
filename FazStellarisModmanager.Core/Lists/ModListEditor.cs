@@ -24,7 +24,11 @@ public static class ModListEditor
         return true;
     }
 
-    /// <summary>Appends mods whose key (case-insensitive) is not in the list yet, in the given order. Returns how many were added.</summary>
+    /// <summary>
+    /// Adds mods whose key (case-insensitive) is not in the list yet, in the given order. A mod goes to the end, unless its native
+    /// mod.json names mods it must load after or before (by name, any case): then it lands after the last of the first kind and before
+    /// the first of the second, as late as that allows; when both cannot hold, loading after wins. Returns how many were added.
+    /// </summary>
     public static int AddRange(List<ModListEntry> list, IEnumerable<InstalledMod> mods)
     {
         var keys = new HashSet<string>(list.Select(e => e.Key), StringComparer.OrdinalIgnoreCase);
@@ -32,9 +36,18 @@ public static class ModListEditor
         foreach (var m in mods)
         {
             if (!keys.Add(m.Key)) continue;
-            list.Add(new ModListEntry(m.Key, m.Name, m.DescriptorRel, m.RemoteId));
+            list.Insert(PlaceFor(list, m), new ModListEntry(m.Key, m.Name, m.DescriptorRel, m.RemoteId));
             added++;
         }
         return added;
+    }
+
+    static int PlaceFor(List<ModListEntry> list, InstalledMod mod)
+    {
+        if (mod.Native?.Manifest is not { } hints) return list.Count;
+        static bool Named(IReadOnlyList<string> names, ModListEntry e) => names.Contains(e.Name, StringComparer.OrdinalIgnoreCase);
+        var afterLast = list.FindLastIndex(e => Named(hints.LoadAfter, e)) + 1;
+        var beforeFirst = list.FindIndex(e => Named(hints.LoadBefore, e));
+        return beforeFirst < 0 ? list.Count : Math.Max(afterLast, beforeFirst);
     }
 }
