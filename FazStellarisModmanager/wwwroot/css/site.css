@@ -745,14 +745,110 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .addons-page .iss.warn { color: #f2c94c; }
 .addons-page .iss.err { color: var(--danger); }
 
+/* Addons tab: Vassal Terms */
+.addons-page .aico.vassal { background: #3a2e12; }
+.addons-page .vtabs { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.addons-page .vtabs button { padding: 6px 14px; border-radius: 8px; border: 1px solid var(--border); background: none; color: var(--muted); font-size: 12.5px; }
+.addons-page .vtabs button:hover:not(:disabled) { color: var(--text); }
+.addons-page .vtabs button.on { background: #203247; color: #fff; border-color: #2f5a88; }
+.addons-page .vtabs .spacer { flex: 1; }
+.addons-page .vg { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 10px; align-items: start; }
+.addons-page .vlist { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 8px; display: flex; flex-direction: column; gap: 3px; }
+.addons-page .vrow { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 8px; cursor: pointer; }
+.addons-page .vrow:not(.sel):hover { background: #1b2531; }
+.addons-page .vrow:focus-visible { outline: 1px solid var(--accent); }
+.addons-page .vrow.sel { background: #203247; outline: 1px solid #2f5a88; }
+.addons-page .vrow .vi { width: 26px; height: 26px; flex: none; object-fit: contain; border-radius: 4px; }
+.addons-page .vrow .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.addons-page .vrow .s { font-size: 10.5px; color: var(--muted); }
+.addons-page .vrow .tag { margin-left: 0; font-size: 9.5px; }
+.addons-page .t-custom { background: #173a2a; color: #6fcf97; }
+.addons-page .t-chg { background: #3a2e12; color: #f2c94c; }
+.addons-page .t-lock { background: #2a2f37; color: #8a96a6; }
+.addons-page .vbadge { width: 16px; height: 16px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #11151c; }
+.addons-page .vbadge.err { background: var(--danger); color: #fff; }
+.addons-page .vbadge.warn { background: #f2c94c; }
+.addons-page button.vnew { color: var(--muted); border: 1px dashed var(--border); border-radius: 8px; padding: 7px; text-align: center; margin-top: 4px; background: none; font-size: 13px; }
+.addons-page button.vnew:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+.addons-page .vhead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.addons-page .vhead .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.addons-page .vhead h3 { margin: 0; }
+.addons-page .vhead .vhi { width: 36px; height: 36px; flex: none; object-fit: contain; }
+.addons-page .vhead button { font-size: 12px; }
+.addons-page .vhead button.danger { color: #ffb3ae; border-color: #5a2b28; }
+.addons-page .mb6 { margin-bottom: 6px; }
+.addons-page .vicons .ib { width: 40px; height: 40px; }
+.addons-page .vicons .ib img, .addons-page .vicons .ib .ph { width: 34px; height: 34px; }
+.addons-page .vterms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.addons-page .vterm { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; background: #141a22; font-size: 12px; min-width: 0; }
+.addons-page .vterm select { background: #0b1016; color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 3px 5px; font-size: 11.5px; max-width: 62%; min-width: 0; }
+.addons-page .vterm select:disabled { opacity: .7; }
+.addons-page .vterm.lock { opacity: .55; grid-column: 1 / -1; }
+.addons-page .crow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 180px; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: #141a22; margin-bottom: 5px; }
+.addons-page .crow.bad { border-color: var(--danger); }
+.addons-page .crow .cg { display: flex; gap: 7px; align-items: flex-start; min-width: 0; }
+.addons-page .crow .cg .sw { margin-top: 1px; }
+.addons-page .crow .cgt { min-width: 0; }
+.addons-page .crow .gn { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }
+.addons-page .crow .gi img, .addons-page .crow .gi .ph { width: 15px; height: 15px; margin-right: 1px; vertical-align: middle; object-fit: contain; }
+.addons-page .crow.off .gn, .addons-page .crow.off .gi, .addons-page .crow.off .vbar, .addons-page .crow.off .nums { opacity: .55; }
+.addons-page .crow .nums { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
+.addons-page .crow .nums .y { color: #f2c94c; }
+.addons-page .crow .nums .tag { margin-left: 4px; }
+.addons-page .crow .drow { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.addons-page .crow .drow input.num { width: 50px; }
+.addons-page .crow button.reset { margin-left: 2px; }
+.addons-page .vbar { position: relative; height: 20px; min-width: 120px; }
+.addons-page .vbar .trk { position: absolute; left: 7px; right: 7px; top: 6px; height: 8px; border-radius: 4px; background: #2a3340; }
+.addons-page .vbar .fill { position: absolute; top: 6px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3fa7ff, #46c46e); }
+.addons-page .vbar .gref { position: absolute; top: 2px; height: 16px; border: 1px dashed #8a96a6; border-radius: 5px; opacity: .75; }
+.addons-page .vbar .zero { position: absolute; left: 50%; top: 3px; bottom: 3px; width: 1px; background: #8a96a6; }
+.addons-page .vbar .dflt { position: absolute; top: 0; width: 4px; height: 20px; border-radius: 2px; background: #f2c94c; margin-left: -2px; pointer-events: none; z-index: 5; }
+.addons-page .vbar input[type=range] { position: absolute; left: 0; top: 0; width: 100%; height: 20px; min-width: 0; margin: 0; padding: 0; border: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; z-index: 2; }
+.addons-page .vbar input[type=range].top { z-index: 4; }
+.addons-page .vbar input[type=range]:disabled { opacity: 1; }
+.addons-page .vbar input[type=range]::-webkit-slider-runnable-track { height: 20px; background: none; border: 0; }
+.addons-page .vbar input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; pointer-events: auto; box-sizing: border-box; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; background: #fff; border: 2px solid var(--accent); cursor: pointer; }
+.addons-page .vbar input[type=range]:disabled::-webkit-slider-thumb { cursor: default; }
+.addons-page .vbar input[type=range]:focus-visible { outline: none; }
+.addons-page .vbar input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px #9fd2ff; }
+.addons-page .crow.off .vbar input[type=range] { visibility: hidden; }
+.addons-page .vchips { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.addons-page .rc { display: inline-flex; gap: 4px; align-items: center; padding: 2px 8px 2px 4px; border-radius: 999px; border: 1px solid var(--border); background: #1d2633; font-size: 11px; color: var(--text); }
+.addons-page .rc img, .addons-page .rc .ph { width: 16px; height: 16px; border-radius: 3px; object-fit: contain; }
+.addons-page .rc.add { border-color: #d6a531; color: #f2c94c; }
+.addons-page .rc.plain { padding-left: 8px; }
+.addons-page .rc button.x { margin-left: 2px; }
+.addons-page button.rc.btn2 { color: var(--muted); border-style: dashed; padding-left: 8px; }
+.addons-page button.rc.btn2:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+.addons-page .vgl { display: flex; flex-direction: column; gap: 6px; }
+.addons-page .vgc { border: 1px solid var(--border); border-radius: 9px; background: #141a22; padding: 8px; cursor: pointer; }
+.addons-page .vgc:not(.sel):hover { border-color: #3a4a60; }
+.addons-page .vgc:focus-visible { outline: 1px solid var(--accent); }
+.addons-page .vgc.sel { border-color: #2f5a88; box-shadow: 0 0 0 1px #2f5a88 inset; }
+.addons-page .vgc .gt { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 5px; flex-wrap: wrap; }
+.addons-page .vgc .gt b { font-size: 12.5px; }
+.addons-page .vgc .gtags { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.addons-page .vgc .tag { margin-left: 0; font-size: 9.5px; }
+.addons-page .in.chg { border-color: #d6a531; color: #f2c94c; }
+.addons-page .drop .ditem.close { justify-content: center; color: var(--muted); background: none; }
+.addons-page .drop .ditem.close:hover:not(:disabled) { color: var(--text); background: #203247; }
+
 @media (max-width: 1100px) {
     .addons-page .set { grid-template-columns: minmax(0, 1fr); }
     .addons-page .tgrid { grid-template-columns: minmax(0, 1fr); }
     .addons-page .tprev { position: static; }
+    .addons-page .crow { grid-template-columns: 140px minmax(0, 1fr) 150px; }
+}
+@media (max-width: 900px) {
+    .addons-page .vg { grid-template-columns: minmax(0, 1fr); }
+    .addons-page .vterms { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
     .addons-page .head { flex-wrap: wrap; }
     .addons-page .grid { grid-template-columns: minmax(0, 1fr); }
+    .addons-page .crow { grid-template-columns: minmax(0, 1fr); }
+    .addons-page .crow .nums { align-items: flex-start; text-align: left; }
 }
 
 /* Preview of the Faz Addons files */

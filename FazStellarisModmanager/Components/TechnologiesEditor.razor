@@ -211,14 +211,14 @@
 
             <div class="sec">
                 <h4>Who can research it</h4>
-                <div class="muted small mb4">Ethics: the empire needs <b class="hi">any</b> of the selected (regular or fanatic). None selected: every empire.</div>
+                <div class="muted small mb4">Ethics: the empire needs <b class="hi">any</b> of the selected (regular, fanatic or absolute). None selected: every empire.</div>
                 <div class="eth">
                     @foreach (var ethic in catalog.Ethics)
                     {
                         var key = ethic.Key;
                         var isOn = Has(t.Ethics, key);
                         <button class="ec @(isOn ? "on" : "")" aria-pressed="@(isOn ? "true" : "false")" disabled="@ReadOnly"
-                                title="@(ethic.FanaticKey is { } fanatic ? $"{key} or {fanatic}" : key)"
+                                title="@string.Join(" or ", new[] { key, ethic.FanaticKey, ethic.AbsoluteKey }.OfType<string>())"
                                 @onclick="() => EditTech(sel, x => TechnologiesView.ToggleEthic(x, key), now: true)">
                             @if (ethic.IconUri is { } uri)
                             {

@@ -76,10 +76,10 @@ public class AddonBuilderTests
         new(Enabled: true, new MarketplaceSettings(Resources: resources.ToDictionary(r => r.Key, r => r.Override)));
 
     static AddonOutput Build(MarketFixture game, AddonSettings settings, string? version = "Cepheus v4.5.2") =>
-        AddonBuilder.Build(game.Catalog(), Techs, settings, version);
+        AddonBuilder.Build(new AddonCatalogs(game.Catalog(), Techs, VassalCatalog.Empty), settings, version);
 
     // The game's techs as Apply reads them (file names only): a tech to require, two categories, ethics (authoritarian with its fanatic
-    // variant, materialist without one, gestalt) and two tech icons.
+    // and absolute variants, materialist without either, gestalt) and two tech icons.
     static readonly TechAddonCatalog Techs = TechGame();
 
     static TechAddonCatalog TechGame()
@@ -89,7 +89,7 @@ public class AddonBuilderTests
             .Base("common/technology/00_soc_tech.txt", "tech_galactic_administration = { area = society tier = 3 category = { statecraft } }" + Lf)
             .Base("common/technology/category/00_category.txt", "statecraft = { }" + Lf + "particles = { }" + Lf)
             .Base("common/ethics/00_ethics.txt", "ethic_authoritarian = { }" + Lf + "ethic_fanatic_authoritarian = { }" + Lf
-                + "ethic_materialist = { }" + Lf + "ethic_gestalt_consciousness = { }" + Lf)
+                + "ethic_absolute_authoritarian = { }" + Lf + "ethic_materialist = { }" + Lf + "ethic_gestalt_consciousness = { }" + Lf)
             .Bytes("Base game", "gfx/interface/icons/technologies/repeatable_diplomacy_tech.dds", dds)
             .Bytes("Base game", "gfx/interface/icons/technologies/tech_lasers_1.dds", dds);
         return f.TechCatalog();
@@ -113,8 +113,8 @@ public class AddonBuilderTests
         var broken = Patronage with { Key = "tech_faz_broken", Name = "Broken", Icon = "nope" };
         var settings = WithTechs(Patronage, unknown, broken);
 
-        var a = AddonBuilder.Build(MarketCatalog.Empty, bare, settings, "Cepheus v4.5.2");
-        var b = AddonBuilder.Build(MarketCatalog.Empty, full, settings, "Cepheus v4.5.2");
+        var a = AddonBuilder.Build(new AddonCatalogs(MarketCatalog.Empty, bare, VassalCatalog.Empty), settings, "Cepheus v4.5.2");
+        var b = AddonBuilder.Build(new AddonCatalogs(MarketCatalog.Empty, full, VassalCatalog.Empty), settings, "Cepheus v4.5.2");
 
         Assert.NotEqual(bare.ModifiersFromLog, full.ModifiersFromLog);
         Assert.Equal(a.Files.Select(x => x.Path), b.Files.Select(x => x.Path));
@@ -145,6 +145,7 @@ public class AddonBuilderTests
         		OR = {
         			has_ethic = ethic_authoritarian
         			has_ethic = ethic_fanatic_authoritarian
+        			has_ethic = ethic_absolute_authoritarian
         		}
         	}
         	prerequisites = { "tech_galactic_administration" }
@@ -565,7 +566,7 @@ public class AddonBuilderTests
 
         var a = Build(game, forward);
         var b = Build(game, forward);
-        var c = AddonBuilder.Build(game.Catalog(), Techs, reversed, "Cepheus v4.5.2");
+        var c = AddonBuilder.Build(new AddonCatalogs(game.Catalog(), Techs, VassalCatalog.Empty), reversed, "Cepheus v4.5.2");
 
         Assert.Equal(7, a.Files.Count); // README, descriptor, defines, on_actions, events and the two resource files
         foreach (var other in new[] { b, c })
@@ -576,7 +577,7 @@ public class AddonBuilderTests
     }
 
     [Fact]
-    public void A_repeatable_ethic_locked_tech_is_written_with_the_fanatic_variant()
+    public void A_repeatable_ethic_locked_tech_is_written_with_the_fanatic_and_absolute_variants()
     {
         using var game = Game();
 
@@ -632,7 +633,7 @@ public class AddonBuilderTests
     }
 
     [Fact]
-    public void Ethics_without_a_fanatic_variant_are_listed_alone()
+    public void Ethics_without_fanatic_or_absolute_variants_are_listed_alone()
     {
         using var game = Game();
 
@@ -736,7 +737,7 @@ public class AddonBuilderTests
         var settings = WithTechs(Patronage, Lasers with { Ethics = ["ethic_authoritarian", "ethic_materialist"] });
 
         var a = Build(game, settings);
-        var b = AddonBuilder.Build(game.Catalog(), TechGame(), settings with { Technologies = settings.Technologies! with { Techs = settings.Technologies.Techs!.ToList() } }, "Cepheus v4.5.2");
+        var b = AddonBuilder.Build(new AddonCatalogs(game.Catalog(), TechGame(), VassalCatalog.Empty), settings with { Technologies = settings.Technologies! with { Techs = settings.Technologies.Techs!.ToList() } }, "Cepheus v4.5.2");
 
         Assert.Equal(a.Files.Select(f => f.Path), b.Files.Select(f => f.Path));
         for (var i = 0; i < a.Files.Count; i++) Assert.Equal(a.Files[i].Bytes, b.Files[i].Bytes);

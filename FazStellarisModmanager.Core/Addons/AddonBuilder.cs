@@ -6,9 +6,10 @@ using FazStellarisModmanager.Core.Descriptors;
 namespace FazStellarisModmanager.Core.Addons;
 
 /// <summary>
-/// Builds Faz Addons from the settings and the current game (<see cref="MarketCatalog"/>, which holds the winning files' bytes, and
-/// <see cref="TechAddonCatalog"/>, which custom techs are checked against). Pure and deterministic: the same catalogs and settings give the
-/// same bytes, whatever order the settings' maps enumerate in. Writes nothing; see <see cref="AddonMod.Write"/>.
+/// Builds Faz Addons from the settings and the current game (<see cref="AddonCatalogs"/>: the market and vassal catalogs hold the winning
+/// files' bytes, and custom techs are checked against the tech catalog). Pure and deterministic: the same catalogs and settings give the same
+/// bytes, whatever order the settings' maps enumerate in, and names from the localisation never change them. Writes nothing; see
+/// <see cref="AddonMod.Write"/>.
 /// </summary>
 public static class AddonBuilder
 {
@@ -19,10 +20,20 @@ public static class AddonBuilder
     public const string MarketOnActionsPath = "common/on_actions/zzzzz_faz_addons.txt";
     public const string TechPath = "common/technology/zzzzz_faz_addons_tech.txt";
     public const string TechLocalisationPath = "localisation/english/faz_addons_l_english.yml";
+    public const string VassalGroupsPath = "common/agreement_term_values/zzzzz_faz_addons_vassal.txt";
+    public const string VassalPresetsPath = "common/agreement_presets/zzzzz_faz_addons_presets.txt";
+    public const string VassalLocalisationPath = "localisation/english/faz_addons_vassal_l_english.yml";
     const string LocalisationHeader = "l_english:";
 
+    // Marks the lines Faz Addons adds to the game's own files.
+    const string FazComment = " # Faz Addons";
+
+    // Stands for the game's own lines in the preview of a built-in group.
+    const string Elided = "…";
+
     static readonly string Lf = ((char)10).ToString();
-    static readonly string Tab = ((char)9).ToString();
+    const char TabChar = (char)9;
+    static readonly string Tab = TabChar.ToString();
     static readonly string Quote = ((char)34).ToString();
 
     static readonly string Readme =
@@ -33,16 +44,18 @@ public static class AddonBuilder
     static readonly byte[] Bom = [0xEF, 0xBB, 0xBF];
 
     /// <summary>
-    /// The mod's files. Marketplace settings are first normalized against <paramref name="catalog"/>, so values equal to the game's change
-    /// nothing, and overrides of resources the catalog doesn't have are ignored. Each winning common/strategic_resources file holding a changed
-    /// resource is output under its own path: its original bytes with only those values edited (BOM and line endings kept). Changed market
-    /// rules and AI lists go to <see cref="DefinesPath"/>. The custom techs without errors against <paramref name="techs"/> (see
-    /// <see cref="TechValidator.Buildable"/>) go to <see cref="TechPath"/> and <see cref="TechLocalisationPath"/>, in settings order;
-    /// <see cref="TechAddonCatalog.Empty"/> will do while Technologies is off. <paramref name="gameVersion"/> (e.g. "Cepheus v4.5.2") sets
-    /// the descriptor's supported_version.
+    /// The mod's files. Marketplace settings are first normalized against the market catalog, so values equal to the game's change nothing,
+    /// and overrides of resources the catalog doesn't have are ignored. Each winning common/strategic_resources file holding a changed resource
+    /// is output under its own path: its original bytes with only those values edited (BOM and line endings kept). Changed market rules and AI
+    /// lists go to <see cref="DefinesPath"/>. The custom techs without errors against the tech catalog (see <see cref="TechValidator.Buildable"/>)
+    /// go to <see cref="TechPath"/> and <see cref="TechLocalisationPath"/>, in settings order. The vassal terms without errors against the
+    /// vassal catalog (see <see cref="VassalValidator.Buildable"/>) are built as described at <see cref="VassalFiles"/>. An empty catalog will
+    /// do for an addon that is off. <paramref name="gameVersion"/> (e.g. "Cepheus v4.5.2") sets the descriptor's supported_version.
     /// </summary>
-    public static AddonOutput Build(MarketCatalog catalog, TechAddonCatalog techs, AddonSettings settings, string? gameVersion)
+    public static AddonOutput Build(AddonCatalogs catalogs, AddonSettings settings, string? gameVersion)
     {
+        var catalog = catalogs.Market;
+        var techs = catalogs.Techs;
         var files = new List<(string Path, byte[] Bytes)>();
         if (settings.Enabled && settings.Marketplace is { Enabled: true } marketplace)
         {
@@ -57,6 +70,9 @@ public static class AddonBuilder
             files.Add((TechPath, Encoding.UTF8.GetBytes(string.Join(Lf, buildable.Select(t => TechBlock(t, techs))))));
             files.Add((TechLocalisationPath, [.. Bom, .. Encoding.UTF8.GetBytes(LocalisationHeader + Lf + string.Concat(buildable.Select(TechLocalisation)))]));
         }
+        if (settings.Enabled && settings.VassalTerms is { Enabled: true } vassal
+            && VassalValidator.Buildable(vassal, catalogs.Vassal) is { IsEmpty: false } build)
+            files.AddRange(VassalFiles(catalogs.Vassal, build));
         var hasChanges = files.Count > 0;
         files.Add((DescriptorPath, Encoding.UTF8.GetBytes(Descriptor(gameVersion))));
         files.Add((ReadmePath, hasChanges ? Encoding.UTF8.GetBytes(Readme) : []));
@@ -200,7 +216,7 @@ public static class AddonBuilder
         (TechBlock(tech, catalog), LocalisationHeader + Lf + TechLocalisation(tech));
 
     // One tech's block: the base game's repeatable layout, with the repeatable-only lines, the rare flag, the ethics (each regular ethic with
-    // its fanatic variant when the game has one) and the prerequisites only when they apply. Empty groups of lines are left out with their
+    // its fanatic and absolute variants when the game has them) and the prerequisites only when they apply. Empty groups of lines are left out with their
     // blank line.
     static string TechBlock(CustomTech tech, TechAddonCatalog catalog)
     {
@@ -215,7 +231,7 @@ public static class AddonBuilder
         var conditions = new List<string>();
         if (tech.Ethics is { Count: > 0 } ethics)
         {
-            var keys = ethics.SelectMany(e => catalog.FindEthic(e) is { } info ? new[] { info.Key, info.FanaticKey } : [e]).OfType<string>();
+            var keys = ethics.SelectMany(e => catalog.FindEthic(e) is { } info ? new[] { info.Key, info.FanaticKey, info.AbsoluteKey } : [e]).OfType<string>();
             conditions.Add("potential = {" + Lf + T(2) + "OR = {" + Lf + string.Concat(keys.Select(k => T(3) + "has_ethic = " + k + Lf)) + T(2) + "}" + Lf + T(1) + "}");
         }
         if (tech.Prerequisites is { Count: > 0 } prerequisites)
@@ -242,6 +258,423 @@ public static class AddonBuilder
     // A localisation value is one line between quotes: line breaks become spaces (CRLF as one) and double quotes single ones.
     static string LocText(string text) =>
         text.Replace((char)13 + Lf, " ").Replace((char)13, ' ').Replace((char)10, ' ').Replace((char)34, (char)39);
+
+    // ---- Vassal Terms
+
+    /// <summary>
+    /// The vassal terms' files, from what <see cref="VassalValidator.Buildable"/> keeps (items with errors are left out):
+    /// <list type="bullet">
+    /// <item>each winning common/agreement_term_values file holding a built-in group that changes, under its own name and edited in place (see
+    /// <see cref="GroupFiles"/>);</item>
+    /// <item>each winning common/agreement_presets file holding a built-in type whose defaults change, likewise (see <see cref="PresetFiles"/>);</item>
+    /// <item>the custom groups in <see cref="VassalGroupsPath"/> and the custom types in <see cref="VassalPresetsPath"/>, in settings order,
+    /// with numbers only (no @variables);</item>
+    /// <item>their names in <see cref="VassalLocalisationPath"/>.</item>
+    /// </list>
+    /// </summary>
+    static IEnumerable<(string Path, byte[] Bytes)> VassalFiles(VassalCatalog catalog, VassalBuild build)
+    {
+        foreach (var file in GroupFiles(catalog, build)) yield return file;
+        foreach (var file in PresetFiles(catalog, build)) yield return file;
+        if (build.Groups.Count > 0)
+            yield return (VassalGroupsPath, Encoding.UTF8.GetBytes(string.Join(Lf, build.Groups.Select(g => GroupBlock(g, build, catalog)))));
+        if (build.Types.Count > 0)
+            yield return (VassalPresetsPath, Encoding.UTF8.GetBytes(string.Join(Lf, build.Types.Select(t => TypeBlock(t, catalog)))));
+        if (build.Types.Count > 0 || build.Groups.Count > 0)
+            yield return (VassalLocalisationPath, [.. Bom, .. Encoding.UTF8.GetBytes(LocalisationHeader + Lf
+                + string.Concat(build.Types.Select(t => Loc(t.Key, t.Name) + Loc(t.Key + "_desc", t.Description) + Loc(t.Key + "_flavor_desc", t.Flavor)))
+                + string.Concat(build.Groups.Select(g => Loc(g.Key, g.Name))))]);
+    }
+
+    /// <summary>What Faz Addons writes for one custom subject type, whether it has errors or not (the build leaves those out): its block of <see cref="VassalPresetsPath"/>.</summary>
+    public static string VassalText(SubjectType type, VassalCatalog catalog) => TypeBlock(type, catalog);
+
+    /// <summary>
+    /// What Faz Addons writes for one custom resource group, whether it has errors or not (the build leaves those out): its block of
+    /// <see cref="VassalGroupsPath"/>, with the ranges and Shown for of the types and type changes the build keeps from <paramref name="settings"/>.
+    /// </summary>
+    public static string VassalText(ResourceGroup group, VassalTermsSettings settings, VassalCatalog catalog) =>
+        GroupBlock(group, VassalValidator.Buildable(settings, catalog), catalog);
+
+    /// <summary>
+    /// A preview of what Faz Addons changes in a built-in resource group: its block with "…" for the game's lines, then the resources and value
+    /// weight its change in <paramref name="settings"/> sets (with errors or not; values equal to the game's are left out) and the range lines
+    /// appended to resource_min and resource_max for the types and type changes the build keeps.
+    /// </summary>
+    public static string VassalText(ResourceGroupInfo group, VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        string T(int n) => string.Concat(Enumerable.Repeat(Tab, n));
+        var build = VassalValidator.Buildable(settings, catalog);
+        var edit = (settings.BaseGroupEdits ?? []).FirstOrDefault(e => SameKey(e.Group, group.Key));
+        var change = ChangeOf(group, build with { GroupEdits = edit is null ? [] : [edit] });
+
+        var lines = new List<string> { Elided };
+        if (change?.Resources is { } resources) lines.Add(ResourcesLine(resources));
+        if (change?.Weight is { } weight) lines.Add("subsidy_multiplier = " + Number(weight));
+        if (change is { Ranges.Count: > 0 })
+            foreach (var (side, max) in Sides)
+                lines.Add(side + " = {" + Lf + T(2) + Elided + Lf
+                    + string.Concat(change.Ranges.Select(r => T(2) + RangeLine(r.Preset, max ? r.Max : r.Min) + FazComment + Lf)) + T(1) + "}");
+        return group.Key + " = {" + Lf + string.Concat(lines.Select(l => Tab + l + Lf)) + "}" + Lf;
+    }
+
+    static readonly (string Side, bool Max)[] Sides = [("resource_min", false), ("resource_max", true)];
+
+    // What changes in a built-in group: its resources and value weight (null: as they are), and the range of each type to append to its
+    // resource_min and resource_max.
+    sealed record GroupChange(string Key, IReadOnlyList<string>? Resources, double? Weight, IReadOnlyList<(string Preset, double Min, double Max)> Ranges);
+
+    // A built-in group's change, or null when nothing changes: values of its change equal to the game's change nothing, and every custom type
+    // gets a range (0 to 0, not allowed, when it has none for the group).
+    static GroupChange? ChangeOf(ResourceGroupInfo group, VassalBuild build)
+    {
+        var edit = build.GroupEdits.FirstOrDefault(e => SameKey(e.Group, group.Key));
+        var resources = edit?.Resources is { } r && !r.SequenceEqual(group.Resources, StringComparer.Ordinal) ? r : null;
+        var weight = edit?.Weight is { } w && (group.Weight is not { } game || Math.Round(w, 4) != Math.Round(game, 4)) ? w : (double?)null;
+        var ranges = TypeRanges(group.Key, build, notAllowedWithoutRange: true);
+        return resources is null && weight is null && ranges.Count == 0 ? null : new GroupChange(group.Key, resources, weight, ranges);
+    }
+
+    // The range of each type in a group, in the order Faz Addons writes them: the built-in type changes with a range for it, then the custom
+    // types. A custom type without one gets 0 to 0 when notAllowedWithoutRange, else none (the group's base applies to it).
+    static List<(string Preset, double Min, double Max)> TypeRanges(string group, VassalBuild build, bool notAllowedWithoutRange)
+    {
+        var ranges = new List<(string Preset, double Min, double Max)>();
+        foreach (var e in build.TypeEdits)
+            if ((e.Contribution ?? []).FirstOrDefault(r => SameKey(r.Group, group)) is { } r)
+                ranges.Add((e.Type, r.Min, r.Max));
+        foreach (var t in build.Types)
+        {
+            if ((t.Contribution ?? []).FirstOrDefault(r => SameKey(r.Group, group)) is { } r) ranges.Add((t.Key, r.Min, r.Max));
+            else if (notAllowedWithoutRange) ranges.Add((t.Key, 0, 0));
+        }
+        return ranges;
+    }
+
+    /// <summary>
+    /// Agreement term values can't be overridden one at a time without losing the rest of the file's, so each winning term values file holding
+    /// a built-in group that changes is shipped whole under its own name (loading after the original replaces it), edited in place: the
+    /// group's resources (its "resources = { … }" contents, space-separated, keeping the braces' line layout) and value weight
+    /// (subsidy_multiplier), and one "modifier = { set = … agreement_preset = … } # Faz Addons" line per type at the end of its resource_min
+    /// and resource_max (blocks added when missing). Every other byte stays the same.
+    /// </summary>
+    static IEnumerable<(string Path, byte[] Bytes)> GroupFiles(VassalCatalog catalog, VassalBuild build)
+    {
+        var changes = catalog.Groups.Select(g => ChangeOf(g, build)).OfType<GroupChange>().ToDictionary(c => c.Key, StringComparer.OrdinalIgnoreCase);
+        if (changes.Count == 0) yield break;
+        foreach (var file in catalog.Files.Where(f => InFolder(f.Path, VassalCatalog.TermValuesFolder)))
+        {
+            var keys = file.Keys.Where(changes.ContainsKey).ToList();
+            if (keys.Count == 0) continue;
+            var (bom, encoding, text) = Decode(file.Bytes);
+            var eol = ScriptTextEditor.LineEnding(text);
+            var edits = new TextEdits();
+            foreach (var key in keys)
+                foreach (var (open, _) in ScriptTextEditor.FindBlocks(text, key))
+                    EditGroup(text, open, changes[key], eol, edits);
+            text = edits.Apply(text);
+            byte[] bytes = bom ? [.. Bom, .. encoding.GetBytes(text)] : encoding.GetBytes(text);
+            if (!bytes.AsSpan().SequenceEqual(file.Bytes)) yield return (file.Path, bytes);
+        }
+    }
+
+    // The edits of one definition of a built-in group (one whose term is Contribution; the key may be something else in an older file).
+    static void EditGroup(string text, int open, GroupChange change, string eol, TextEdits edits)
+    {
+        var (entries, close) = ScriptTextEditor.BlockEntries(text, open);
+        if (!entries.Any(e => !e.IsBlock && SameKey(e.Key, "term") && SameKey(ValueText(text, e), VassalCatalog.ContributionTerm))) return;
+        var (indent, _) = Indentation(text, entries, close);
+
+        if (change.Resources is { } resources)
+        {
+            var blocks = entries.Where(e => e.IsBlock && SameKey(e.Key, "resources")).ToList();
+            if (blocks.Count == 0) edits.Insert(open + 1, eol + indent + ResourcesLine(resources));
+            foreach (var block in blocks)
+            {
+                var (items, end) = ScriptTextEditor.BlockEntries(text, block.ValueStart);
+                if (items.Count > 0 && resources.Count > 0) edits.Replace(items[0].Start, items[^1].ValueEnd, string.Join(" ", resources));
+                else edits.Replace(block.ValueStart + 1, end, resources.Count == 0 ? " " : " " + string.Join(" ", resources) + " ");
+            }
+        }
+        if (change.Weight is { } weight)
+        {
+            var values = entries.Where(e => !e.IsBlock && SameKey(e.Key, "subsidy_multiplier")).ToList();
+            if (values.Count == 0) edits.Insert(open + 1, eol + indent + "subsidy_multiplier = " + Number(weight));
+            foreach (var v in values) edits.Replace(v.ValueStart, v.ValueEnd, Number(weight));
+        }
+        if (change.Ranges.Count == 0) return;
+
+        var missing = new List<(int Depth, string Line)>();
+        foreach (var (side, max) in Sides)
+        {
+            var lines = change.Ranges.Select(r => RangeLine(r.Preset, max ? r.Max : r.Min) + FazComment).ToList();
+            var block = entries.LastOrDefault(e => e.IsBlock && SameKey(e.Key, side));
+            if (block is null)
+            {
+                missing.Add((0, side + " = {" + FazComment));
+                missing.AddRange(lines.Select(l => (1, l)));
+                missing.Add((0, "}" + FazComment));
+                continue;
+            }
+            var (sideEntries, sideClose) = ScriptTextEditor.BlockEntries(text, block.ValueStart);
+            Append(text, block.ValueStart, sideEntries, sideClose, lines.Select(l => (0, l)).ToList(), eol, edits, prefer: "modifier");
+        }
+        if (missing.Count > 0) Append(text, open, entries, close, missing, eol, edits);
+    }
+
+    /// <summary>
+    /// A built-in type whose change sets other defaults (the contributions its agreements start at) than the game's: each winning presets file
+    /// holding it is shipped whole under its own name, with the type's resource_terms in term_data replaced (inserted when missing, removed
+    /// when every default is 0). Every other byte stays the same.
+    /// </summary>
+    static IEnumerable<(string Path, byte[] Bytes)> PresetFiles(VassalCatalog catalog, VassalBuild build)
+    {
+        var changes = new Dictionary<string, List<(string Group, double Value)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in build.TypeEdits)
+            if (catalog.FindPreset(e.Type) is { } preset && DefaultsOf(preset, e) is { } terms)
+                changes[preset.Key] = terms;
+        if (changes.Count == 0) yield break;
+        foreach (var file in catalog.Files.Where(f => InFolder(f.Path, VassalCatalog.PresetsFolder)))
+        {
+            var keys = file.Keys.Where(changes.ContainsKey).ToList();
+            if (keys.Count == 0) continue;
+            var (bom, encoding, text) = Decode(file.Bytes);
+            var eol = ScriptTextEditor.LineEnding(text);
+            var edits = new TextEdits();
+            foreach (var key in keys)
+                foreach (var (open, _) in ScriptTextEditor.FindBlocks(text, key))
+                    SetResourceTerms(text, open, changes[key], eol, edits);
+            text = edits.Apply(text);
+            byte[] bytes = bom ? [.. Bom, .. encoding.GetBytes(text)] : encoding.GetBytes(text);
+            if (!bytes.AsSpan().SequenceEqual(file.Bytes)) yield return (file.Path, bytes);
+        }
+    }
+
+    // A built-in type's resource terms once its change's defaults are set: the game's, in order, with the changed values, then the other
+    // groups of the change in its order, all without zeros. Null when they are the game's.
+    static List<(string Group, double Value)>? DefaultsOf(PresetInfo preset, TypeEdit edit)
+    {
+        var terms = preset.ResourceTerms.Select(t => (t.Group, t.Value)).ToList();
+        foreach (var r in edit.Contribution ?? [])
+        {
+            var i = terms.FindIndex(t => SameKey(t.Group, r.Group));
+            if (i >= 0) terms[i] = (terms[i].Group, r.Default);
+            else terms.Add((r.Group, r.Default));
+        }
+        var set = terms.Where(t => Math.Round(t.Value, 4) != 0).ToList();
+        var game = preset.ResourceTerms.Where(t => Math.Round(t.Value, 4) != 0).Select(t => (t.Group, Math.Round(t.Value, 4)));
+        return set.Select(t => (t.Group, Math.Round(t.Value, 4))).SequenceEqual(game) ? null : set;
+    }
+
+    // Sets the resource terms in one definition of a preset (its last term_data's last resource_terms; all of them are removed for none).
+    static void SetResourceTerms(string text, int open, IReadOnlyList<(string Group, double Value)> terms, string eol, TextEdits edits)
+    {
+        var (entries, close) = ScriptTextEditor.BlockEntries(text, open);
+        var items = terms.Select(t => ResourceTerm(t.Group, t.Value)).ToList();
+        var termData = entries.LastOrDefault(e => e.IsBlock && SameKey(e.Key, "term_data"));
+        if (termData is null)
+        {
+            if (items.Count > 0)
+                Append(text, open, entries, close, [(0, "term_data = {"), (1, "resource_terms = {"), .. items.Select(i => (2, i)), (1, "}"), (0, "}")], eol, edits);
+            return;
+        }
+        var (dataEntries, dataClose) = ScriptTextEditor.BlockEntries(text, termData.ValueStart);
+        var blocks = dataEntries.Where(e => e.IsBlock && SameKey(e.Key, "resource_terms")).ToList();
+        if (items.Count == 0)
+        {
+            foreach (var block in blocks) Remove(text, block, edits);
+            return;
+        }
+        if (blocks.Count == 0)
+        {
+            Append(text, termData.ValueStart, dataEntries, dataClose, [(0, "resource_terms = {"), .. items.Select(i => (1, i)), (0, "}")], eol, edits);
+            return;
+        }
+        var (indent, unit) = Indentation(text, dataEntries, dataClose);
+        var last = blocks[^1];
+        var own = StartsLine(text, last.Start) ? text[LineStart(text, last.Start)..last.Start] : indent;
+        edits.Replace(last.ValueStart, last.ValueEnd, "{" + eol + string.Concat(items.Select(i => own + unit + i + eol)) + own + "}");
+    }
+
+    // One custom group's block: its resources and value weight, the types it is shown for (built-in ones and custom ones the build keeps;
+    // hidden everywhere when none of them remain), and its ranges: the base for types without one, then each type's.
+    static string GroupBlock(ResourceGroup group, VassalBuild build, VassalCatalog catalog)
+    {
+        string T(int n) => string.Concat(Enumerable.Repeat(Tab, n));
+        var lines = new List<string>
+        {
+            "term = " + VassalCatalog.ContributionTerm,
+            ResourcesLine(group.Resources ?? []),
+            "subsidy_multiplier = " + Number(group.Weight),
+            "subsidy_monthly_multiplier = 5",
+        };
+        if (group.ShownFor is { Count: > 0 } shownFor)
+        {
+            var shown = shownFor
+                .Where(p => p is not null && (catalog.FindPreset(p) is not null || build.Types.Any(t => SameKey(t.Key, p))))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            lines.Add(shown.Count == 0
+                ? "potential = { always = no }"
+                : "potential = {" + Lf + T(2) + "OR = {" + string.Concat(shown.Select(p => " agreement_preset = " + p)) + " }" + Lf + T(1) + "}");
+        }
+        var ranges = TypeRanges(group.Key, build, notAllowedWithoutRange: false);
+        foreach (var (side, max) in Sides)
+            lines.Add(side + " = {" + Lf + T(2) + "base = " + Number(max ? group.BaseMax : group.BaseMin) + Lf
+                + string.Concat(ranges.Select(r => T(2) + RangeLine(r.Preset, max ? r.Max : r.Min) + Lf)) + T(1) + "}");
+        return group.Key + " = {" + Lf + string.Concat(lines.Select(l => Tab + l + Lf)) + "}" + Lf;
+    }
+
+    // One custom type's block: its icon; its terms in the order of the game's terms file, then the hidden ones every generated type gets; the
+    // contributions it starts at (non-zero defaults, in its order); the AI weights; whether players and the AI may pick it; and the
+    // requirements copied from another type.
+    static string TypeBlock(SubjectType type, VassalCatalog catalog)
+    {
+        string T(int n) => string.Concat(Enumerable.Repeat(Tab, n));
+        var order = catalog.Terms.Select((t, i) => (t.Key, i)).ToDictionary(x => x.Key, x => x.i, StringComparer.OrdinalIgnoreCase);
+        var terms = (type.Terms ?? new Dictionary<string, string>())
+            .OrderBy(kv => order.TryGetValue(kv.Key, out var i) ? i : int.MaxValue)
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => new PresetTerm(kv.Key, kv.Value ?? ""))
+            .ToList();
+        terms.AddRange(VassalValidator.ForcedTerms.Where(f => !terms.Any(t => SameKey(t.Key, f.Key))));
+        var defaults = (type.Contribution ?? [])
+            .DistinctBy(r => r.Group, StringComparer.OrdinalIgnoreCase)
+            .Where(r => Math.Round(r.Default, 4) != 0)
+            .ToList();
+
+        var lines = new List<string> { "icon = " + Quote + type.Icon + Quote, "term_data = {", Tab + "discrete_terms = {" };
+        lines.AddRange(terms.Select(t => T(2) + "{ key = " + t.Key + " value = " + t.Value + " }"));
+        lines.Add(Tab + "}");
+        if (defaults.Count > 0)
+        {
+            lines.Add(Tab + "resource_terms = {");
+            lines.AddRange(defaults.Select(r => T(2) + ResourceTerm(r.Group, r.Default)));
+            lines.Add(Tab + "}");
+        }
+        lines.Add("}");
+        lines.Add("overlord_weight = { base = " + Int(type.OverlordWeight) + " }");
+        lines.Add("subject_weight = { base = " + Int(type.SubjectWeight) + " }");
+        if (!type.PlayersCanPick) lines.Add("hidden = yes");
+        if (!type.AiProposes) lines.Add("should_ai_use_for_proposals = no");
+        if (Requirements(type, catalog) is { } potential)
+        {
+            lines.Add("potential = {");
+            lines.AddRange(potential.Select(l => l.Length == 0 ? "" : Tab + l));
+            lines.Add("}");
+        }
+        return type.Key + " = {" + Lf + string.Concat(lines.Select(l => (l.Length == 0 ? "" : Tab + l) + Lf)) + "}" + Lf;
+    }
+
+    // The lines inside the potential of the type named by RequirementsFrom (its file's variables already inlined), trimmed and without the
+    // indentation they share: the first line was trimmed, and the others lose their common indentation. Null without requirements.
+    static IReadOnlyList<string>? Requirements(SubjectType type, VassalCatalog catalog)
+    {
+        if (string.IsNullOrEmpty(type.RequirementsFrom) || catalog.FindPreset(type.RequirementsFrom)?.PotentialText?.Trim() is not { Length: > 0 } potential)
+            return null;
+        var lines = potential.Replace((char)13 + Lf, Lf).Split((char)10);
+        static int Lead(string line) => line.Length - line.TrimStart(' ', TabChar).Length;
+        var common = lines.Skip(1).Where(l => l.Trim().Length > 0).Select(Lead).DefaultIfEmpty(0).Min();
+        return lines.Select((l, i) => l.Trim().Length == 0 ? "" : (i == 0 ? l : l[Math.Min(common, Lead(l))..]).TrimEnd()).ToList();
+    }
+
+    static string ResourcesLine(IEnumerable<string> resources) => "resources = {" + string.Concat(resources.Select(r => " " + r)) + " }";
+
+    static string RangeLine(string preset, double value) => "modifier = { set = " + Number(value) + " agreement_preset = " + preset + " }";
+
+    static string ResourceTerm(string group, double value) => "{ key = " + group + " value = " + Number(value) + " }";
+
+    static string Loc(string key, string? text) => " " + key + ":0 " + Quote + LocText(text ?? "") + Quote + Lf;
+
+    // Lines added at the end of a block, just before its '}' at close, each indented like the block's direct entries (preferring those named
+    // prefer), deeper by its Depth, and ended with the line ending. A '}' on a line of its own stays there; one after other text (a block on
+    // one line) moves to a new line, indented like the line it was on.
+    static void Append(string text, int open, IReadOnlyList<ScriptEntrySpan> entries, int close, IReadOnlyList<(int Depth, string Line)> lines,
+        string eol, TextEdits edits, string? prefer = null)
+    {
+        var (indent, unit) = Indentation(text, entries, close, prefer);
+        var body = string.Concat(lines.Select(l => indent + string.Concat(Enumerable.Repeat(unit, l.Depth)) + l.Line + eol));
+        var lineStart = LineStart(text, close);
+        if (IsBlank(text, lineStart, close))
+        {
+            edits.Insert(lineStart, body);
+            return;
+        }
+        var end = close;
+        while (end > open + 1 && text[end - 1] is ' ' or TabChar) end--;
+        edits.Replace(end, close, eol + body + LineIndent(text, close));
+    }
+
+    // Removes an entry, with its line(s) when it has them to itself.
+    static void Remove(string text, ScriptEntrySpan entry, TextEdits edits)
+    {
+        var lineStart = LineStart(text, entry.Start);
+        var after = entry.ValueEnd;
+        while (after < text.Length && text[after] is ' ' or TabChar) after++;
+        var lineEnd = after == text.Length ? after
+            : text[after] == (char)10 ? after + 1
+            : text[after] == (char)13 && after + 1 < text.Length && text[after + 1] == (char)10 ? after + 2
+            : -1;
+        if (lineEnd >= 0 && IsBlank(text, lineStart, entry.Start)) edits.Replace(lineStart, lineEnd, "");
+        else edits.Replace(entry.Start, entry.ValueEnd, "");
+    }
+
+    // The indentation of a block's direct entries (the last one named prefer, else the first, among those that begin their line; else one tab
+    // deeper than the line of its '}'), and one level of it (what it adds to the '}' line's indentation, else a tab).
+    static (string Indent, string Unit) Indentation(string text, IReadOnlyList<ScriptEntrySpan> entries, int close, string? prefer = null)
+    {
+        var closeIndent = LineIndent(text, close);
+        var starting = entries.Where(e => StartsLine(text, e.Start)).ToList();
+        var pick = (prefer is null ? null : starting.LastOrDefault(e => SameKey(e.Key, prefer))) ?? starting.FirstOrDefault();
+        var indent = pick is null ? closeIndent + Tab : text[LineStart(text, pick.Start)..pick.Start];
+        var unit = indent.Length > closeIndent.Length && indent.StartsWith(closeIndent, StringComparison.Ordinal) ? indent[closeIndent.Length..] : Tab;
+        return (indent, unit);
+    }
+
+    static int LineStart(string text, int position) => position <= 0 ? 0 : text.LastIndexOf((char)10, position - 1) + 1;
+
+    static bool StartsLine(string text, int position) => IsBlank(text, LineStart(text, position), position);
+
+    static bool IsBlank(string text, int start, int end)
+    {
+        for (var i = start; i < end; i++)
+            if (text[i] is not (' ' or TabChar)) return false;
+        return true;
+    }
+
+    // The spaces and tabs a line begins with: the line holding position.
+    static string LineIndent(string text, int position)
+    {
+        var start = LineStart(text, position);
+        var end = start;
+        while (end < text.Length && text[end] is ' ' or TabChar) end++;
+        return text[start..end];
+    }
+
+    static string ValueText(string text, ScriptEntrySpan entry) => text[entry.ValueStart..entry.ValueEnd].Trim('"');
+
+    static bool InFolder(string path, string folder) => path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+
+    static bool SameKey(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    // Replacements in one text, all found in its original form: applied from the end backwards so earlier positions stay valid; insertions at
+    // the same position keep the order they were added in.
+    sealed class TextEdits
+    {
+        readonly List<(int Start, int End, string Text)> _edits = [];
+
+        public void Replace(int start, int end, string text) => _edits.Add((start, end, text));
+
+        public void Insert(int at, string text) => Replace(at, at, text);
+
+        public string Apply(string text)
+        {
+            var sb = new StringBuilder(text);
+            foreach (var (start, end, replacement) in _edits.Select((e, i) => (e, i)).OrderByDescending(x => x.e.Start).ThenByDescending(x => x.i).Select(x => x.e))
+                sb.Remove(start, end - start).Insert(start, replacement);
+            return sb.ToString();
+        }
+    }
 
     static string Block(string name, IEnumerable<string> lines) =>
         name + " = {" + Lf + string.Concat(lines.Select(line => Tab + line + Lf)) + "}" + Lf;

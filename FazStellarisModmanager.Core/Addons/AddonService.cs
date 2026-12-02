@@ -7,8 +7,8 @@ using FazStellarisModmanager.Core.Technology;
 namespace FazStellarisModmanager.Core.Addons;
 
 /// <summary>
-/// UI facade for the Addons tab: this PC's addon settings (addons.json) and the market and tech catalogs of a mod list, built together with
-/// names and icons off the UI thread (one build at a time). The catalogs are cached for the list's mods (descriptors in order), the paths and
+/// UI facade for the Addons tab: this PC's addon settings (addons.json) and the market, tech and vassal catalogs of a mod list, built together
+/// with names and icons off the UI thread (one build at a time). The catalogs are cached for the list's mods (descriptors in order), the paths and
 /// a version that <see cref="InvalidateCatalog"/> bumps. <see cref="Changed"/> may fire on any thread.
 /// </summary>
 public sealed class AddonService
@@ -20,8 +20,9 @@ public sealed class AddonService
     volatile AddonSettings _settings;
     volatile MarketCatalog? _catalog;
     volatile TechAddonCatalog? _techCatalog;
+    volatile VassalCatalog? _vassalCatalog;
     volatile string? _catalogStamp;
-    IReadOnlyList<ContentSource>? _sources; // the tech catalog loads its icons from these; disposed when the next build replaces it
+    IReadOnlyList<ContentSource>? _sources; // the tech and vassal catalogs load their icons from these; disposed when the next build replaces it
     volatile string? _gameVersion;
     volatile string? _progress;
     long _version;
@@ -42,6 +43,9 @@ public sealed class AddonService
 
     /// <summary>The tech catalog built with <see cref="Catalog"/> (names, this PC's modifier list, ethic icons, tech icons on request), or null before the first build.</summary>
     public TechAddonCatalog? TechCatalog => _techCatalog;
+
+    /// <summary>The vassal terms catalog built with <see cref="Catalog"/> (names, subject icons on request), or null before the first build.</summary>
+    public VassalCatalog? VassalCatalog => _vassalCatalog;
 
     public bool IsBuilding => _build.CurrentCount == 0;
 
@@ -74,7 +78,7 @@ public sealed class AddonService
 
     /// <summary>
     /// The catalog of the game plus the list's mods in load order, with resource names and icons; the cached one when nothing changed.
-    /// <see cref="TechCatalog"/> is built with it. Waits for a running build. On failure (e.g. no game folder:
+    /// <see cref="TechCatalog"/> and <see cref="VassalCatalog"/> are built with it. Waits for a running build. On failure (e.g. no game folder:
     /// <see cref="InvalidOperationException"/>) the previous catalogs stay.
     /// </summary>
     public async Task<MarketCatalog> BuildCatalogAsync(ModList list, CancellationToken ct = default)
@@ -88,15 +92,16 @@ public sealed class AddonService
             if (Cached(mods) is { } built) return built;
             Report("Reading resources…", force: true);
             var stamp = Stamp(mods); // taken first, so an invalidation during the build makes the next call read again
-            var (catalog, techs, sources, gameVersion) = await Task.Run(() => BuildCore(mods, ct), ct);
+            var (catalog, techs, vassal, sources, gameVersion) = await Task.Run(() => BuildCore(mods, ct), ct);
             var old = _sources;
             _sources = sources;
             _gameVersion = gameVersion;
             _techCatalog = techs;
+            _vassalCatalog = vassal;
             _catalog = catalog;
             _catalogStamp = stamp;
             if (old is not null)
-                foreach (var s in old) s.Dispose(); // the replaced tech catalog's icons not loaded yet come back null
+                foreach (var s in old) s.Dispose(); // the replaced tech and vassal catalogs' icons not loaded yet come back null
             return catalog;
         }
         finally
@@ -106,9 +111,11 @@ public sealed class AddonService
         }
     }
 
-    /// <summary>The files Apply would write with these settings (market changes and custom techs) for the list of <see cref="Catalog"/>; null before the first build.</summary>
+    /// <summary>The files Apply would write with these settings (market changes, custom techs and vassal terms) for the list of <see cref="Catalog"/>; null before the first build.</summary>
     public AddonOutput? Preview(AddonSettings settings) =>
-        _catalog is { } catalog ? AddonBuilder.Build(catalog, _techCatalog ?? TechAddonCatalog.Empty, settings, _gameVersion) : null;
+        _catalog is { } catalog
+            ? AddonBuilder.Build(new AddonCatalogs(catalog, _techCatalog ?? TechAddonCatalog.Empty, _vassalCatalog ?? VassalCatalog.Empty), settings, _gameVersion)
+            : null;
 
     MarketCatalog? Cached(ModList list) => _catalog is { } catalog && _catalogStamp == Stamp(list) ? catalog : null;
 
@@ -121,8 +128,9 @@ public sealed class AddonService
         return string.Join("|", parts);
     }
 
-    // The sources stay open for the tech catalog's icons; on failure they are disposed here.
-    (MarketCatalog Catalog, TechAddonCatalog Techs, IReadOnlyList<ContentSource> Sources, string? GameVersion) BuildCore(ModList list, CancellationToken ct)
+    // The sources stay open for the tech and vassal catalogs' icons; on failure they are disposed here.
+    (MarketCatalog Catalog, TechAddonCatalog Techs, VassalCatalog Vassal, IReadOnlyList<ContentSource> Sources, string? GameVersion) BuildCore(ModList list,
+        CancellationToken ct)
     {
         var paths = _manager.Resolve();
         var gameDir = paths.GameDir ?? throw new InvalidOperationException("Stellaris install not found. Set the game folder in Settings.");
@@ -136,9 +144,12 @@ public sealed class AddonService
             var catalog = MarketCatalog.Build(sources, loc, warnings, ct);
             Report("Reading technologies…", force: false);
             var techs = TechAddonCatalog.Build(sources, loc, TechAddonCatalog.ModifiersLogPath(paths.UserDir), warnings, ct);
-            Report("Loading icons…", force: false);
+            Report("Reading subject agreements…", force: false);
             var sprites = SpriteIndex.Build(sources, warnings, ct);
-            return (catalog.LoadIcons(sources, sprites, _icons), techs.LoadIcons(sources, _icons), sources, GameVersion.Read(gameDir));
+            var vassal = VassalCatalog.Build(sources, loc, warnings, ct, sprites);
+            Report("Loading icons…", force: false);
+            return (catalog.LoadIcons(sources, sprites, _icons), techs.LoadIcons(sources, _icons), vassal.LoadIcons(sources, _icons), sources,
+                GameVersion.Read(gameDir));
         }
         catch
         {

@@ -1,0 +1,356 @@
+using System.Text.RegularExpressions;
+
+namespace FazStellarisModmanager.Core.Addons;
+
+/// <summary>
+/// A problem with a custom subject type or resource group, or with a change to a built-in one (levels as for techs). <see cref="Field"/> is
+/// the name of the settings record's property it is about; <see cref="Group"/> is the resource group of the contribution range it is about,
+/// when it is about one.
+/// </summary>
+public sealed record VassalIssue(TechIssueLevel Level, string Field, string Message, string? Group = null);
+
+/// <summary>The issues of every item of the vassal terms settings (errors first), per list in settings order.</summary>
+public sealed record VassalCheck(
+    IReadOnlyList<IReadOnlyList<VassalIssue>> Types,
+    IReadOnlyList<IReadOnlyList<VassalIssue>> TypeEdits,
+    IReadOnlyList<IReadOnlyList<VassalIssue>> Groups,
+    IReadOnlyList<IReadOnlyList<VassalIssue>> GroupEdits);
+
+/// <summary>What Faz Addons builds of the vassal terms settings: the items without errors, each list in settings order.</summary>
+public sealed record VassalBuild(
+    IReadOnlyList<SubjectType> Types,
+    IReadOnlyList<TypeEdit> TypeEdits,
+    IReadOnlyList<ResourceGroup> Groups,
+    IReadOnlyList<GroupEdit> GroupEdits)
+{
+    public bool IsEmpty => Types.Count == 0 && TypeEdits.Count == 0 && Groups.Count == 0 && GroupEdits.Count == 0;
+}
+
+/// <summary>
+/// Checks the vassal terms settings against the current game (<see cref="VassalCatalog"/>). Errors depend only on the mod files and the
+/// settings, so every player of a session gets the same ones; an item with an error is left out of the build, and so is a type or a type
+/// change that uses a custom group left out. Warnings never change the build.
+/// </summary>
+public static class VassalValidator
+{
+    public const string TypePrefix = "preset_faz_";
+    public const string GroupPrefix = "resource_subsidies_faz_";
+
+    /// <summary>The hidden terms every generated subject type gets, in this order; custom types can't set hidden terms themselves.</summary>
+    public static readonly IReadOnlyList<PresetTerm> ForcedTerms =
+    [
+        new("specialist_type", "specialist_none"),
+        new("subject_loyalty", "subject_loyalty_effects"),
+        new("protectorate", "subject_is_not_protectorate"),
+    ];
+
+    static readonly Regex KeyPattern = new("^[a-z0-9_]+$", RegexOptions.Compiled);
+
+    // Doubles from sliders and JSON land a little off the 5% steps.
+    const double Tolerance = 1e-9;
+
+    const string StepRule = "values must be multiples of 5% between -75% and 75%.";
+
+    /// <summary>
+    /// Every issue of <paramref name="type"/>, errors first, as one of the settings' types (found by reference, else by value; a type that isn't
+    /// in the list is checked as if it were added to it).
+    /// </summary>
+    public static IReadOnlyList<VassalIssue> Validate(SubjectType type, VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        var (all, i) = With(settings.Types, type);
+        return Check(settings with { Types = all }, catalog).Types[i];
+    }
+
+    /// <summary>Every issue of a custom resource group, as for <see cref="Validate(SubjectType, VassalTermsSettings, VassalCatalog)"/>.</summary>
+    public static IReadOnlyList<VassalIssue> Validate(ResourceGroup group, VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        var (all, i) = With(settings.Groups, group);
+        return Check(settings with { Groups = all }, catalog).Groups[i];
+    }
+
+    /// <summary>Every issue of a change to a built-in type, as for <see cref="Validate(SubjectType, VassalTermsSettings, VassalCatalog)"/>.</summary>
+    public static IReadOnlyList<VassalIssue> Validate(TypeEdit edit, VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        var (all, i) = With(settings.BaseTypeEdits, edit);
+        return Check(settings with { BaseTypeEdits = all }, catalog).TypeEdits[i];
+    }
+
+    /// <summary>Every issue of a change to a built-in group, as for <see cref="Validate(SubjectType, VassalTermsSettings, VassalCatalog)"/>.</summary>
+    public static IReadOnlyList<VassalIssue> Validate(GroupEdit edit, VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        var (all, i) = With(settings.BaseGroupEdits, edit);
+        return Check(settings with { BaseGroupEdits = all }, catalog).GroupEdits[i];
+    }
+
+    /// <summary>The items without errors, in settings order: what Faz Addons builds.</summary>
+    public static VassalBuild Buildable(VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        var check = Check(settings, catalog);
+        return new VassalBuild(
+            Kept(settings.Types, check.Types), Kept(settings.BaseTypeEdits, check.TypeEdits),
+            Kept(settings.Groups, check.Groups), Kept(settings.BaseGroupEdits, check.GroupEdits));
+    }
+
+    /// <summary>Every issue of every item, errors first; an item is built exactly when it has no errors.</summary>
+    public static VassalCheck Check(VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        var types = settings.Types ?? [];
+        var typeEdits = settings.BaseTypeEdits ?? [];
+        var groups = settings.Groups ?? [];
+        var groupEdits = settings.BaseGroupEdits ?? [];
+
+        var typeIssues = types.Select((t, i) => TypeErrors(t, i, types, groups, catalog)).ToList();
+        var typeEditIssues = typeEdits.Select((e, i) => TypeEditErrors(e, i, typeEdits, groups, catalog)).ToList();
+        var groupIssues = groups.Select((g, i) => GroupErrors(g, i, types, groups, catalog)).ToList();
+        var groupEditIssues = groupEdits.Select((e, i) => GroupEditErrors(e, i, groupEdits, catalog)).ToList();
+
+        ResourceClashes(groups, groupEdits, groupIssues, groupEditIssues, catalog);
+        var groupOk = groupIssues.Select(NoErrors).ToArray();
+        for (var i = 0; i < types.Count; i++) LeftOutGroups(types[i].Contribution, groups, groupOk, catalog, typeIssues[i]);
+        for (var i = 0; i < typeEdits.Count; i++) LeftOutGroups(typeEdits[i].Contribution, groups, groupOk, catalog, typeEditIssues[i]);
+
+        for (var i = 0; i < types.Count; i++) typeIssues[i].AddRange(TypeWarnings(types[i]));
+        for (var i = 0; i < typeEdits.Count; i++) typeEditIssues[i].AddRange(TypeEditWarnings(typeEdits[i], catalog));
+        for (var i = 0; i < groups.Count; i++) groupIssues[i].AddRange(GroupWarnings(groups[i].Resources ?? [], groups[i].Weight));
+        for (var i = 0; i < groupEdits.Count; i++) groupEditIssues[i].AddRange(GroupWarnings(groupEdits[i].Resources, groupEdits[i].Weight));
+
+        return new VassalCheck(typeIssues, typeEditIssues, groupIssues, groupEditIssues);
+    }
+
+    static List<VassalIssue> TypeErrors(SubjectType t, int self, IReadOnlyList<SubjectType> types, IReadOnlyList<ResourceGroup> groups, VassalCatalog c)
+    {
+        var issues = new List<VassalIssue>();
+        KeyErrors(t.Key, TypePrefix, Others(types.Count, self).Any(i => SameKey(types[i].Key, t.Key)), "Another custom subject type uses this key.", c, issues);
+        if (string.IsNullOrWhiteSpace(t.Name)) issues.Add(Error(nameof(SubjectType.Name), "The name is empty."));
+        if (c.FindSprite(t.Icon) is null)
+            issues.Add(Error(nameof(SubjectType.Icon), t.Icon.Length == 0 ? "No icon is chosen." : $"Unknown icon '{t.Icon}': it isn't a subject icon sprite."));
+        foreach (var (term, value) in (t.Terms ?? new Dictionary<string, string>()).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            if (TermError(term, value ?? "", c) is { } message) issues.Add(Error(nameof(SubjectType.Terms), message));
+        RangeErrors(t.Contribution, groups, c, issues);
+        if (t.RequirementsFrom.Length > 0 && c.FindPreset(t.RequirementsFrom) is null)
+            issues.Add(Error(nameof(SubjectType.RequirementsFrom), $"Unknown subject type '{t.RequirementsFrom}' to copy the requirements from."));
+        return issues;
+    }
+
+    // A term a custom type may set: a known term the negotiation screen shows, other than Contribution, with one of its own values that isn't
+    // locked to another preset.
+    static string? TermError(string term, string value, VassalCatalog c)
+    {
+        if (c.FindTerm(term) is not { } info) return $"Unknown term '{term}'.";
+        if (info.Hidden) return $"{info.Name} is a hidden term, which Faz Addons sets itself.";
+        if (info.IsResource) return $"{info.Name} is set with the contribution ranges, not as a term.";
+        if (c.FindTermValue(value) is not { } v) return $"Unknown value '{value}' for {info.Name}.";
+        if (!SameKey(v.Term ?? "", info.Key)) return $"{v.Name} ({v.Key}) is a value of {v.Term ?? "no term"}, not of {info.Name}.";
+        if (v.Locked) return $"{v.Name} ({v.Key}) is only for the subject type its conditions name.";
+        return null;
+    }
+
+    static List<VassalIssue> TypeEditErrors(TypeEdit e, int self, IReadOnlyList<TypeEdit> edits, IReadOnlyList<ResourceGroup> groups, VassalCatalog c)
+    {
+        var issues = new List<VassalIssue>();
+        if (c.FindPreset(e.Type) is null)
+            issues.Add(Error(nameof(TypeEdit.Type), $"Unknown subject type '{e.Type}'."));
+        else if (Others(edits.Count, self).Any(i => SameKey(edits[i].Type, e.Type)))
+            issues.Add(Error(nameof(TypeEdit.Type), "The subject type is changed twice; only one change per type can be built."));
+        RangeErrors(e.Contribution, groups, c, issues);
+        return issues;
+    }
+
+    static List<VassalIssue> GroupErrors(ResourceGroup g, int self, IReadOnlyList<SubjectType> types, IReadOnlyList<ResourceGroup> groups, VassalCatalog c)
+    {
+        var issues = new List<VassalIssue>();
+        KeyErrors(g.Key, GroupPrefix, Others(groups.Count, self).Any(i => SameKey(groups[i].Key, g.Key)), "Another custom resource group uses this key.", c, issues);
+        if (string.IsNullOrWhiteSpace(g.Name)) issues.Add(Error(nameof(ResourceGroup.Name), "The name is empty."));
+        ResourceErrors(g.Resources, c, issues);
+        if (!double.IsFinite(g.Weight)) issues.Add(Error(nameof(ResourceGroup.Weight), "The value weight isn't a number."));
+        if (!OnStep(g.BaseMin)) issues.Add(Error(nameof(ResourceGroup.BaseMin), "The minimum for types without their own range: " + StepRule));
+        if (!OnStep(g.BaseMax)) issues.Add(Error(nameof(ResourceGroup.BaseMax), "The maximum for types without their own range: " + StepRule));
+        if (OnStep(g.BaseMin) && OnStep(g.BaseMax) && g.BaseMin > g.BaseMax + Tolerance)
+            issues.Add(Error(nameof(ResourceGroup.BaseMin), "For types without their own range, the minimum is above the maximum."));
+        foreach (var p in g.ShownFor ?? [])
+            if (c.FindPreset(p) is null && !(p.Length > 0 && types.Any(t => SameKey(t.Key, p))))
+                issues.Add(Error(nameof(ResourceGroup.ShownFor), $"Unknown subject type '{p}'."));
+        return issues;
+    }
+
+    static List<VassalIssue> GroupEditErrors(GroupEdit e, int self, IReadOnlyList<GroupEdit> edits, VassalCatalog c)
+    {
+        var issues = new List<VassalIssue>();
+        if (c.FindGroup(e.Group) is null)
+            issues.Add(Error(nameof(GroupEdit.Group), $"Unknown resource group '{e.Group}'."));
+        else if (Others(edits.Count, self).Any(i => SameKey(edits[i].Group, e.Group)))
+            issues.Add(Error(nameof(GroupEdit.Group), "The resource group is changed twice; only one change per group can be built."));
+        ResourceErrors(e.Resources, c, issues);
+        if (e.Weight is { } weight && !double.IsFinite(weight)) issues.Add(Error(nameof(GroupEdit.Weight), "The value weight isn't a number."));
+        return issues;
+    }
+
+    static void KeyErrors(string key, string prefix, bool duplicate, string duplicateMessage, VassalCatalog c, List<VassalIssue> issues)
+    {
+        const string field = "Key";
+        if (key.Length == 0)
+        {
+            issues.Add(Error(field, "The key is empty."));
+            return;
+        }
+        if (!KeyPattern.IsMatch(key)) issues.Add(Error(field, "The key may only contain lower-case letters, digits and _."));
+        if (!key.StartsWith(prefix, StringComparison.Ordinal)) issues.Add(Error(field, $"The key must start with {prefix}."));
+        if (c.FindPreset(key) is { } preset) issues.Add(Error(field, $"The key is already used by the subject type {preset.Name} in the mod list."));
+        if (c.FindTermValue(key) is { } value) issues.Add(Error(field, $"The key is already used by the agreement term value {value.Name} in the mod list."));
+        if (duplicate) issues.Add(Error(field, duplicateMessage));
+    }
+
+    static void ResourceErrors(IReadOnlyList<string>? resources, VassalCatalog c, List<VassalIssue> issues)
+    {
+        foreach (var r in resources ?? [])
+            if (!c.HasResource(r)) issues.Add(Error("Resources", $"Unknown resource '{r}'."));
+    }
+
+    // Each range's group must be a built-in or custom group, and its values multiples of 5% within the game's limits, ordered.
+    static void RangeErrors(IReadOnlyList<GroupRange>? ranges, IReadOnlyList<ResourceGroup> groups, VassalCatalog c, List<VassalIssue> issues)
+    {
+        const string field = "Contribution";
+        foreach (var r in ranges ?? [])
+        {
+            var name = c.FindGroup(r.Group)?.Name ?? groups.Where(g => SameKey(g.Key, r.Group)).Select(Label).FirstOrDefault();
+            if (name is null)
+                issues.Add(Error(field, $"Unknown resource group '{r.Group}'.", r.Group));
+            else if (!OnStep(r.Min) || !OnStep(r.Max) || !OnStep(r.Default))
+                issues.Add(Error(field, $"{name}: the {StepRule}", r.Group));
+            else if (r.Min > r.Max + Tolerance)
+                issues.Add(Error(field, $"{name}: the minimum is above the maximum.", r.Group));
+            else if (r.Default < r.Min - Tolerance || r.Default > r.Max + Tolerance)
+                issues.Add(Error(field, $"{name}: the default is outside the range.", r.Group));
+        }
+    }
+
+    // A range for a custom group needs that group built.
+    static void LeftOutGroups(IReadOnlyList<GroupRange>? ranges, IReadOnlyList<ResourceGroup> groups, bool[] groupOk, VassalCatalog c, List<VassalIssue> issues)
+    {
+        foreach (var r in ranges ?? [])
+        {
+            if (c.FindGroup(r.Group) is not null) continue;
+            var custom = Enumerable.Range(0, groups.Count).Where(i => SameKey(groups[i].Key, r.Group)).ToList();
+            if (custom.Count > 0 && !custom.Any(i => groupOk[i]))
+                issues.Add(Error("Contribution", $"The resource group {Label(groups[custom[0]])} ({r.Group}) isn't added itself: it has errors.", r.Group));
+        }
+    }
+
+    // Who has a resource once the edits are made: a built-in group (Group -1; Edit is the change that sets its resources, or -1) or a custom
+    // group. Original: the built-in group has the resource in the game.
+    sealed record Owner(string Key, string Name, int Group, int Edit, bool Original);
+
+    // A resource may be in one group only. Built-in groups as the game has them are nobody's error, nor is a resource two of them already
+    // share; a custom group or a change taking a resource another group has is left out. That repeats until nothing changes, because a change
+    // left out leaves its group's resources as they were, which can then clash with others.
+    static void ResourceClashes(IReadOnlyList<ResourceGroup> groups, IReadOnlyList<GroupEdit> edits, List<List<VassalIssue>> groupIssues,
+        List<List<VassalIssue>> editIssues, VassalCatalog c)
+    {
+        var groupOk = groupIssues.Select(NoErrors).ToArray();
+        var editOk = editIssues.Select(NoErrors).ToArray();
+        for (var changed = true; changed;)
+        {
+            changed = false;
+            var owners = new Dictionary<string, List<Owner>>(StringComparer.OrdinalIgnoreCase);
+            void Own(string resource, Owner owner)
+            {
+                if (!owners.TryGetValue(resource, out var list)) owners[resource] = list = [];
+                list.Add(owner);
+            }
+            foreach (var g in c.Groups)
+            {
+                var edit = Enumerable.Range(0, edits.Count).FirstOrDefault(i => editOk[i] && edits[i].Resources is not null && SameKey(edits[i].Group, g.Key), -1);
+                foreach (var r in (edit >= 0 ? edits[edit].Resources! : g.Resources).Distinct(StringComparer.OrdinalIgnoreCase))
+                    Own(r, new Owner(g.Key, g.Name, -1, edit, g.Resources.Contains(r, StringComparer.OrdinalIgnoreCase)));
+            }
+            for (var i = 0; i < groups.Count; i++)
+                if (groupOk[i])
+                    foreach (var r in (groups[i].Resources ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+                        Own(r, new Owner(groups[i].Key, Label(groups[i]), i, -1, false));
+
+            var clashes = new List<(Owner Owner, string Message)>();
+            foreach (var (resource, list) in owners)
+            {
+                if (list.Count < 2) continue;
+                foreach (var o in list)
+                {
+                    if (o.Group < 0 && o.Edit < 0) continue;
+                    var other = list.FirstOrDefault(x => !ReferenceEquals(x, o) && !(o.Original && x.Original));
+                    if (other is null) continue;
+                    var takenOut = other.Group < 0 && other.Edit < 0 && Enumerable.Range(0, edits.Count).Any(i =>
+                        !editOk[i] && SameKey(edits[i].Group, other.Key) && edits[i].Resources is { } kept && !kept.Contains(resource, StringComparer.OrdinalIgnoreCase));
+                    clashes.Add((o, $"{resource} is also in {other.Name}" + (takenOut ? ", as the change taking it out is left out." : ".")));
+                }
+            }
+            foreach (var (o, message) in clashes)
+            {
+                if (o.Group >= 0)
+                {
+                    groupIssues[o.Group].Add(Error("Resources", message));
+                    groupOk[o.Group] = false;
+                }
+                else
+                {
+                    editIssues[o.Edit].Add(Error("Resources", message));
+                    editOk[o.Edit] = false;
+                }
+                changed = true;
+            }
+        }
+    }
+
+    static IEnumerable<VassalIssue> TypeWarnings(SubjectType t)
+    {
+        if ((t.Contribution?.Count ?? 0) == 0)
+            yield return Warning(nameof(SubjectType.Contribution), "The type allows no resource group, so its agreements have no contribution.");
+    }
+
+    static IEnumerable<VassalIssue> TypeEditWarnings(TypeEdit e, VassalCatalog c)
+    {
+        if (c.FindPreset(e.Type) is null) yield break;
+        foreach (var r in e.Contribution ?? [])
+            if (c.FindGroup(r.Group) is { } g && g.RangeFor(e.Type).Tiered)
+                yield return Warning(nameof(TypeEdit.Contribution),
+                    $"{g.Name}: the game's range for this type depends on more, such as the specialist tier; your range applies at every specialist tier.", r.Group);
+    }
+
+    static IEnumerable<VassalIssue> GroupWarnings(IReadOnlyList<string>? resources, double? weight)
+    {
+        if (resources is { Count: 0 }) yield return Warning("Resources", "The group has no resources.");
+        if (weight is <= 0) yield return Warning("Weight", "The value weight is 0 or less, so the group's contributions count for nothing (or against) in agreements.");
+    }
+
+    // A multiple of the game's step within its limits.
+    static bool OnStep(double value)
+    {
+        if (!double.IsFinite(value) || value < VassalCatalog.MinContribution - Tolerance || value > VassalCatalog.MaxContribution + Tolerance) return false;
+        var steps = value / VassalCatalog.ContributionStep;
+        return Math.Abs(steps - Math.Round(steps)) < 1e-6;
+    }
+
+    static bool NoErrors(IReadOnlyList<VassalIssue> issues) => issues.All(i => i.Level != TechIssueLevel.Error);
+
+    static List<T> Kept<T>(IReadOnlyList<T>? items, IReadOnlyList<IReadOnlyList<VassalIssue>> issues) =>
+        (items ?? []).Where((_, i) => NoErrors(issues[i])).ToList();
+
+    // The list with the item, and its index: found by reference, else by value, else added at the end.
+    static (IReadOnlyList<T> All, int Index) With<T>(IReadOnlyList<T>? list, T item) where T : class
+    {
+        var all = list ?? [];
+        for (var i = 0; i < all.Count; i++)
+            if (ReferenceEquals(all[i], item)) return (all, i);
+        for (var i = 0; i < all.Count; i++)
+            if (EqualityComparer<T>.Default.Equals(all[i], item)) return (all, i);
+        return ([.. all, item], all.Count);
+    }
+
+    static string Label(ResourceGroup g) => string.IsNullOrWhiteSpace(g.Name) ? g.Key : g.Name;
+
+    static VassalIssue Error(string field, string message, string? group = null) => new(TechIssueLevel.Error, field, message, group);
+
+    static VassalIssue Warning(string field, string message, string? group = null) => new(TechIssueLevel.Warning, field, message, group);
+
+    static IEnumerable<int> Others(int count, int self) => Enumerable.Range(0, count).Where(i => i != self);
+
+    static bool SameKey(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+}

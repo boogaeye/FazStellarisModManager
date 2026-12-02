@@ -100,4 +100,65 @@ public class ScriptTextEditorTests
 
         Assert.Equal(crlf ? Crlf : Lf, ScriptTextEditor.LineEnding(text));
     }
+
+    [Fact]
+    public void Inner_block_texts_are_the_raw_contents_of_each_blocks_last_direct_entry()
+    {
+        var text = MarketFixture.LfText("""
+            # p = { potential = { in a comment } }
+            p = {
+            	potential = { a = 1 }
+            	sub = { potential = { nested = yes } }
+            	potential = {
+            		b = "} brace" # }
+            	}
+            }
+            q = { potential = { x } }
+            r = { other = { } }
+            q = { y = 1 }
+            "s" = { potential = { } }
+            """);
+
+        var texts = ScriptTextEditor.InnerBlockTexts(text, "POTENTIAL");
+
+        Assert.Equal(["p", "s"], texts.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(Lf + Tab + Tab + "b = " + Q + "} brace" + Q + " # }" + Lf + Tab, texts["P"]);
+        Assert.Equal(" ", texts["s"]);
+        Assert.Equal(" x ", ScriptTextEditor.InnerBlockTexts("q = { potential = { x }", "potential")["q"]);
+        Assert.Equal(" x", ScriptTextEditor.InnerBlockTexts("q = { potential = { x", "potential")["q"]);
+    }
+
+    [Fact]
+    public void Block_entries_are_the_direct_keyed_entries_and_bare_items_with_their_spans()
+    {
+        var text = "g = { term = x # c }" + Lf + Tab + "items = { a " + Q + "b c" + Q + " { key = k } }" + Lf + Tab + "bad = = y" + Lf + Tab + "z = { } }";
+        var open = ScriptTextEditor.FindBlocks(text, "g")[0].Open;
+
+        var (entries, close) = ScriptTextEditor.BlockEntries(text, open);
+
+        Assert.Equal(text.Length - 1, close);
+        Assert.Equal(["term", "items", "y", "z"], entries.Select(e => e.Key ?? text[e.ValueStart..e.ValueEnd]));
+        Assert.Equal("x", text[entries[0].ValueStart..entries[0].ValueEnd]);
+        Assert.False(entries[0].IsBlock);
+        Assert.Equal(text.IndexOf("items", StringComparison.Ordinal), entries[1].Start);
+        Assert.Equal("{ a " + Q + "b c" + Q + " { key = k } }", text[entries[1].ValueStart..entries[1].ValueEnd]);
+        Assert.True(entries[1].IsBlock);
+        var (items, itemsClose) = ScriptTextEditor.BlockEntries(text, entries[1].ValueStart);
+        Assert.Equal([null, null, null], items.Select(i => i.Key));
+        Assert.Equal(["a", Q + "b c" + Q, "{ key = k }"], items.Select(i => text[i.ValueStart..i.ValueEnd]));
+        Assert.Equal([false, false, true], items.Select(i => i.IsBlock));
+        Assert.Equal('}', text[itemsClose]);
+        var none = ScriptTextEditor.BlockEntries(text, open + 1); // not a '{'
+        Assert.Empty(none.Entries);
+        Assert.Equal(-1, none.Close);
+    }
+
+    [Fact]
+    public void Block_entries_of_an_unclosed_block_run_to_the_end()
+    {
+        var (entries, close) = ScriptTextEditor.BlockEntries("a = { b = { c", 4);
+
+        Assert.Equal(13, close);
+        Assert.Equal(13, Assert.Single(entries).ValueEnd);
+    }
 }

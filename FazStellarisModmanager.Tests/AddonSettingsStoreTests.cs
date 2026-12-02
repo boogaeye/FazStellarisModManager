@@ -289,4 +289,157 @@ public class AddonSettingsStoreTests
         Assert.Equal(0, m.ChangeCount);
         Assert.Equal(new AddonSettings(), new AddonSettings().Normalize(game.Catalog()));
     }
+
+    static SubjectType MiningType() => new("preset_faz_mining", "Mining Concession", "Mines for the overlord.", "It digs.",
+        "GFX_diplomacy_status_is_tributary", "preset_tributary",
+        Terms: new Dictionary<string, string> { ["subject_expand"] = "subject_can_expand", ["joins_overlord_wars"] = "joins_overlord_wars_none" },
+        Contribution: [new GroupRange("resource_subsidies_basic", 0.3, 0.75, 0.3), new GroupRange("resource_subsidies_faz_rare", 0, 0.5)],
+        RequirementsFrom: "preset_tributary", AiProposes: false, OverlordWeight: 90);
+
+    static AddonSettings WithVassalTerms() => new(Enabled: true, VassalTerms: new VassalTermsSettings(
+        Types: [MiningType()],
+        BaseTypeEdits: [new TypeEdit("preset_vassal", [new GroupRange("resource_subsidies_basic", -0.3, 0.6, 0.1)])],
+        Groups: [new ResourceGroup("resource_subsidies_faz_rare", "Rare", ["sr_dark_matter", "sr_zro"], Weight: 2, BaseMax: 0.25, ShownFor: ["preset_faz_mining"])],
+        BaseGroupEdits: [new GroupEdit("resource_subsidies_basic", ["energy", "minerals"]), new GroupEdit("resource_subsidies_advanced", Weight: 0.75)]));
+
+    [Fact]
+    public void Vassal_terms_round_trip()
+    {
+        using var tmp = new TempDir();
+        var file = Path.Combine(tmp.Path, "addons.json");
+
+        AddonSettingsStore.Save(file, WithVassalTerms());
+        var back = AddonSettingsStore.Load(file);
+
+        Assert.Equal(WithVassalTerms(), back);
+        var vassal = back.VassalTerms!;
+        Assert.True(vassal.Enabled);
+        var type = Assert.Single(vassal.Types!);
+        Assert.Equal("joins_overlord_wars_none", type.Terms!["joins_overlord_wars"]);
+        Assert.Equal(new GroupRange("resource_subsidies_faz_rare", 0, 0.5), type.Contribution![1]);
+        Assert.Equal((false, true, 90, 50), (type.AiProposes, type.PlayersCanPick, type.OverlordWeight, type.SubjectWeight));
+        Assert.Equal(0.1, vassal.BaseTypeEdits![0].Contribution[0].Default);
+        Assert.Equal((2.0, 0.0, 0.25), (vassal.Groups![0].Weight, vassal.Groups[0].BaseMin, vassal.Groups[0].BaseMax));
+        Assert.Null(vassal.BaseGroupEdits![1].Resources);
+        Assert.Equal(0.75, vassal.BaseGroupEdits[1].Weight);
+        Assert.Null(back.Technologies);
+    }
+
+    [Fact]
+    public void Missing_vassal_fields_take_the_defaults()
+    {
+        using var tmp = new TempDir();
+        var file = tmp.Write("addons.json", """
+            { "VassalTerms": {
+                "Types": [ { "Key": "preset_faz_x", "Name": "X", "Description": "", "Flavor": "", "Icon": "GFX_x", "CopiedFrom": "preset_vassal" } ],
+                "Groups": [ { "Key": "resource_subsidies_faz_x", "Name": "X", "Resources": [ "nanites" ] } ],
+                "BaseTypeEdits": [ { "Type": "preset_vassal", "Contribution": [ { "Group": "resource_subsidies_basic", "Min": -0.5, "Max": 0.5 } ] } ],
+                "BaseGroupEdits": [ { "Group": "resource_subsidies_basic" } ] } }
+            """);
+
+        var v = AddonSettingsStore.Load(file).VassalTerms!;
+
+        Assert.True(v.Enabled);
+        Assert.Equal(new SubjectType("preset_faz_x", "X", "", "", "GFX_x", "preset_vassal"), Assert.Single(v.Types!));
+        Assert.Equal(("", true, true, 50, 50), (v.Types![0].RequirementsFrom, v.Types[0].PlayersCanPick, v.Types[0].AiProposes, v.Types[0].OverlordWeight, v.Types[0].SubjectWeight));
+        Assert.Equal(new ResourceGroup("resource_subsidies_faz_x", "X", ["nanites"]), Assert.Single(v.Groups!));
+        Assert.Equal((1.0, 0.0, 0.0), (v.Groups![0].Weight, v.Groups[0].BaseMin, v.Groups[0].BaseMax));
+        Assert.Equal(0, Assert.Single(v.BaseTypeEdits!).Contribution[0].Default);
+        Assert.Equal(new GroupEdit("resource_subsidies_basic"), Assert.Single(v.BaseGroupEdits!));
+    }
+
+    [Fact]
+    public void Null_vassal_items_are_dropped_on_load()
+    {
+        using var tmp = new TempDir();
+        var file = tmp.Write("addons.json", """
+            { "Enabled": true, "VassalTerms": {
+                "Types": [ null, { "Key": null, "Name": null, "Description": null, "Flavor": null, "Icon": null, "CopiedFrom": null, "RequirementsFrom": null,
+                    "Terms": { "subject_expand": null, "joins_subject_wars": "joins_subject_wars_none" },
+                    "Contribution": [ null, { "Group": null, "Min": 0, "Max": 0.5 } ] } ],
+                "BaseTypeEdits": [ null, { "Type": null, "Contribution": null } ],
+                "Groups": [ null, { "Key": "resource_subsidies_faz_x", "Name": null, "Resources": null, "ShownFor": [ null ] },
+                    { "Key": "resource_subsidies_faz_y", "Name": "Y", "Resources": [ null, "nanites" ], "ShownFor": [ null, "preset_vassal" ] } ],
+                "BaseGroupEdits": [ null, { "Group": null, "Resources": [ null ] }, { "Group": "resource_subsidies_basic", "Resources": null } ] } }
+            """);
+
+        var v = AddonSettingsStore.Load(file).VassalTerms!;
+
+        var type = Assert.Single(v.Types!);
+        Assert.Equal(("", "", "", "", "", "", ""), (type.Key, type.Name, type.Description, type.Flavor, type.Icon, type.CopiedFrom, type.RequirementsFrom));
+        Assert.Equal(["joins_subject_wars"], type.Terms!.Keys);
+        Assert.Equal([new GroupRange("", 0, 0.5)], type.Contribution!);
+        var edit = Assert.Single(v.BaseTypeEdits!);
+        Assert.Equal("", edit.Type);
+        Assert.Empty(edit.Contribution);
+        Assert.Equal(2, v.Groups!.Count);
+        Assert.Equal(("", 0, (IReadOnlyList<string>?)null), (v.Groups[0].Name, v.Groups[0].Resources.Count, v.Groups[0].ShownFor));
+        Assert.Equal(["nanites"], v.Groups[1].Resources);
+        Assert.Equal(["preset_vassal"], v.Groups[1].ShownFor!);
+        // An empty resource list stays empty (the group loses its resources), a missing one stays null (the resources don't change).
+        Assert.Equal(new GroupEdit("", []), v.BaseGroupEdits![0]);
+        Assert.Empty(v.BaseGroupEdits[0].Resources!);
+        Assert.Null(v.BaseGroupEdits[1].Resources);
+    }
+
+    [Fact]
+    public void Empty_vassal_lists_load_as_none()
+    {
+        using var tmp = new TempDir();
+        var file = tmp.Write("addons.json", """{ "VassalTerms": { "Enabled": false, "Types": [ null ], "BaseTypeEdits": [], "Groups": [ null ], "BaseGroupEdits": [ null ] } }""");
+
+        var v = AddonSettingsStore.Load(file).VassalTerms!;
+
+        Assert.False(v.Enabled);
+        Assert.Equal((null, null, null, null), (v.Types, v.BaseTypeEdits, v.Groups, v.BaseGroupEdits));
+    }
+
+    [Fact]
+    public void Vassal_terms_compare_by_value_including_their_lists_and_terms()
+    {
+        var original = WithVassalTerms().VassalTerms!;
+        var copy = original with
+        {
+            Types = original.Types!.Select(t => t with
+            {
+                Terms = new Dictionary<string, string>(t.Terms!.Reverse()), Contribution = t.Contribution!.ToArray(),
+            }).ToList(),
+            BaseTypeEdits = original.BaseTypeEdits!.Select(e => e with { Contribution = e.Contribution.ToList() }).ToArray(),
+            Groups = original.Groups!.Select(g => g with { Resources = g.Resources.ToArray(), ShownFor = g.ShownFor!.ToList() }).ToList(),
+            BaseGroupEdits = original.BaseGroupEdits!.Select(e => e with { Resources = e.Resources?.ToArray() }).ToList(),
+        };
+        var type = MiningType();
+
+        Assert.Equal(original, copy);
+        Assert.Equal(original.GetHashCode(), copy.GetHashCode());
+        Assert.Equal(WithVassalTerms(), WithVassalTerms() with { VassalTerms = copy });
+        Assert.Equal(type.GetHashCode(), (type with { Contribution = type.Contribution!.ToList() }).GetHashCode());
+        Assert.NotEqual(type, type with { Terms = new Dictionary<string, string> { ["subject_expand"] = "subject_cannot_expand", ["joins_overlord_wars"] = "joins_overlord_wars_none" } });
+        Assert.NotEqual(type, type with { Terms = new Dictionary<string, string> { ["subject_expand"] = "subject_can_expand" } });
+        Assert.NotEqual(type, type with { Contribution = [.. type.Contribution!.Reverse()] });
+        Assert.NotEqual(type, type with { PlayersCanPick = false });
+        Assert.Equal(type with { Terms = new Dictionary<string, string>(), Contribution = [] }, type with { Terms = null, Contribution = null });
+        Assert.NotEqual(original, original with { Groups = [original.Groups![0] with { Resources = ["sr_zro", "sr_dark_matter"] }] });
+        Assert.NotEqual(original, original with { Groups = [original.Groups![0] with { ShownFor = null }] });
+        Assert.NotEqual(original, original with { BaseTypeEdits = [new TypeEdit("preset_vassal", [new GroupRange("resource_subsidies_basic", -0.3, 0.6)])] });
+        Assert.NotEqual(original, original with { Enabled = false });
+        Assert.Equal(new VassalTermsSettings(Types: [], BaseTypeEdits: [], Groups: [], BaseGroupEdits: []), new VassalTermsSettings());
+    }
+
+    [Fact]
+    public void A_group_edit_that_empties_the_resources_differs_from_one_that_keeps_them()
+    {
+        Assert.NotEqual(new GroupEdit("resource_subsidies_basic"), new GroupEdit("resource_subsidies_basic", []));
+        Assert.Equal(new GroupEdit("resource_subsidies_basic", []), new GroupEdit("resource_subsidies_basic", new List<string>()));
+        Assert.NotEqual(new GroupEdit("resource_subsidies_basic", Weight: 1), new GroupEdit("resource_subsidies_basic"));
+        Assert.Equal(new GroupEdit("resource_subsidies_basic", ["food"], 2), new GroupEdit("resource_subsidies_basic", new[] { "food" }, 2));
+    }
+
+    [Fact]
+    public void Normalize_keeps_the_vassal_terms()
+    {
+        using var game = Game();
+
+        Assert.Equal(WithVassalTerms(), WithVassalTerms().Normalize(game.Catalog()));
+    }
 }

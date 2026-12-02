@@ -59,6 +59,8 @@ public sealed class MarketFixture : IDisposable
         return TechAddonCatalog.Build(Sources, loc, log, Warnings);
     }
 
+    public VassalCatalog VassalCatalog(Localisation? loc = null) => Core.Addons.VassalCatalog.Build(Sources, loc, Warnings);
+
     public string TempPath => _tmp.Path;
 
     public void Dispose()

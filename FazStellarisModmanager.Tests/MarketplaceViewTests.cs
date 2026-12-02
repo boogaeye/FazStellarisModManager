@@ -218,7 +218,7 @@ public class MarketplaceViewTests
         Assert.Equal(["ai_unobtainium"], Keys(MarketplaceView.Group(rows, ResourceFilter.All, true, "unobtainium")));
         Assert.DoesNotContain(MarketplaceView.Group(rows, ResourceFilter.OnMarket, false, null), g => g.Rows.Count == 0);
 
-        static List<string> Keys(IReadOnlyList<ResourceGroup> groups) => groups.SelectMany(g => g.Rows).Select(r => r.Key).ToList();
+        static List<string> Keys(IReadOnlyList<ResourceRowGroup> groups) => groups.SelectMany(g => g.Rows).Select(r => r.Key).ToList();
     }
 
     [Fact]

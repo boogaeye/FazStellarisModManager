@@ -1,0 +1,1220 @@
+@using System.Globalization
+@implements IDisposable
+
+@* The Vassal Terms addon on the Addons tab, in two tabs: the subject types (built-in ones, whose contribution can change, and custom ones) and
+   the resource groups (built-in ones, whose resources and weight can change, and custom ones), each with the editor of the selected item.
+   Edits go to the page (OnEdit), which saves them; read-only (a session's player) shows the host's settings with every input disabled. *@
+@{
+    var catalog = Catalog;
+    var v = VassalTermsView.Vassal(Settings);
+    var check = CheckOf(v, catalog);
+    var errors = check.Types.Concat(check.TypeEdits).Concat(check.Groups).Concat(check.GroupEdits).Count(i => i.Any(x => x.Level == TechIssueLevel.Error));
+}
+<div class="vtabs" role="tablist">
+    <button class="@(groupsTab ? "" : "on")" role="tab" aria-selected="@(groupsTab ? "false" : "true")" @onclick="() => ShowTab(groups: false)">Subject types</button>
+    <button class="@(groupsTab ? "on" : "")" role="tab" aria-selected="@(groupsTab ? "true" : "false")" @onclick="() => ShowTab(groups: true)">Resource groups</button>
+    <span class="spacer"></span>
+    <span class="muted small">Built into @AddonMod.Name · @VassalTermsView.Summary(v)@(errors > 0 ? $" · {errors} with errors, not added" : "")</span>
+</div>
+@if (!v.Enabled && !v.IsEmpty)
+{
+    <div class="note">Vassal Terms is off, so Apply doesn't add these changes.</div>
+}
+
+@if (!groupsTab)
+{
+    var types = v.Types ?? [];
+    var presets = catalog.Presets.Where(p => p.Shown).ToList();
+    var (ci, sp) = SelectedType(types, presets);
+    <div class="vg">
+        <div class="vlist">
+            <div class="muted small side-cap">Subject types</div>
+            @foreach (var p in presets)
+            {
+                var key = p.Key;
+                var isSel = ci < 0 && sp is not null && Same(sp.Key, key);
+                var editIssues = EditIssues(v.BaseTypeEdits, e => e.Type, key, check.TypeEdits);
+                <div class="vrow @(isSel ? "sel" : "")" role="button" tabindex="0" aria-pressed="@(isSel ? "true" : "false")" title="@key"
+                     @onclick="() => SelectPreset(key)" @onkeydown="e => RowKey(e, () => SelectPreset(key))">
+                    @SubjectIcon(p.Icon, "vi")
+                    <div class="grow">
+                        @VassalTermsView.PresetLabel(p, catalog)
+                        <div class="s">@VassalTermsView.PresetNote(p)</div>
+                    </div>
+                    @if (VassalTermsView.TypeEditOf(v, key) is not null)
+                    {
+                        <span class="tag t-chg">changed</span>
+                    }
+                    @Badge(editIssues)
+                </div>
+            }
+            @for (var i = 0; i < types.Count; i++)
+            {
+                var index = i;
+                var t = types[i];
+                var isSel = ci == index;
+                <div class="vrow @(isSel ? "sel" : "")" role="button" tabindex="0" aria-pressed="@(isSel ? "true" : "false")" title="@t.Key"
+                     @onclick="() => SelectCustom(index)" @onkeydown="e => RowKey(e, () => SelectCustom(index))">
+                    @SubjectIcon(t.Icon, "vi")
+                    <div class="grow">
+                        @VassalTermsView.TypeName(t)
+                        <div class="s">@VassalTermsView.CustomNote(t, v, catalog)</div>
+                    </div>
+                    <span class="tag t-custom">new</span>
+                    @Badge(check.Types[i])
+                </div>
+            }
+            @if (!ReadOnly)
+            {
+                var source = ci >= 0 ? VassalTermsView.TypeName(types[ci]) : sp?.Name;
+                <button class="vnew" @onclick="() => NewType(ci, sp)">
+                    ＋ New subject type
+                    @if (source is not null)
+                    {
+                        <span class="muted small">(copy of @source)</span>
+                    }
+                </button>
+            }
+        </div>
+
+        @if (ci >= 0)
+        {
+            var index = ci;
+            var t = types[ci];
+            var issues = check.Types[ci];
+            var auto = VassalTermsView.IsAutoTypeKey(t.Key, t.Name);
+            var rows = VassalTermsView.CustomRows(t, v, catalog, check);
+            var specialists = string.Join("/", presets.Where(p => p.SpecialistType is not null).Select(p => p.Name).Distinct());
+            var copied = catalog.FindPreset(t.CopiedFrom);
+            <div class="card" @key="(0, index, inputsVersion)">
+                <div class="vhead">
+                    @SubjectIcon(t.Icon, "vhi")
+                    <div class="grow">
+                        <h3>@VassalTermsView.TypeName(t)</h3>
+                        <div class="muted small">
+                            Custom subject type@(t.CopiedFrom.Length > 0 ? " · copied from " + VassalTermsView.TypeLabel(t.CopiedFrom, v, catalog) : "") · <span class="mono">@t.Key</span>
+                        </div>
+                    </div>
+                    @if (!ReadOnly)
+                    {
+                        <button @onclick="() => NewType(index, null)">Duplicate</button>
+                        <button class="danger" @onclick="() => confirmDelete = true">Delete</button>
+                    }
+                </div>
+                @if (!ReadOnly && confirmDelete)
+                {
+                    <div class="tdel">
+                        <span>Delete <b>@VassalTermsView.TypeName(t)</b>? This can't be undone.</span>
+                        <button class="danger" @onclick="() => DeleteType(index)">Delete</button>
+                        <button @onclick="() => confirmDelete = false">Cancel</button>
+                    </div>
+                }
+
+                <div class="sec">
+                    <h4>Identity</h4>
+                    <div class="row2">
+                        <label class="f">
+                            Name
+                            <input class="in" value="@t.Name" disabled="@ReadOnly" @oninput="e => SetTypeName(index, e)" />
+                        </label>
+                        <label class="f" title="@(auto ? "Made from the name until you edit it" : "Edited by hand: renaming keeps it")">
+                            @(auto ? "Key (generated)" : "Key")
+                            <input class="in mono" value="@t.Key" spellcheck="false" disabled="@ReadOnly" @oninput="e => SetTypeKey(index, e)" />
+                        </label>
+                    </div>
+                    <label class="f mt6">
+                        Description (shown in the negotiation screen)
+                        <input class="in" value="@t.Description" disabled="@ReadOnly" @oninput="e => SetTypeText(index, e, (x, s) => x with { Description = s })" />
+                    </label>
+                    <label class="f mt6">
+                        Flavor text
+                        <input class="in" value="@t.Flavor" disabled="@ReadOnly" @oninput="e => SetTypeText(index, e, (x, s) => x with { Flavor = s })" />
+                    </label>
+                    <div class="muted small mt8">Icon</div>
+                    <div class="icons vicons">
+                        @foreach (var sprite in catalog.Sprites)
+                        {
+                            var name = sprite.Name;
+                            var chosen = Same(name, t.Icon);
+                            <button class="ib @(chosen ? "sel" : "")" title="@name" aria-label="@name" aria-pressed="@(chosen ? "true" : "false")" disabled="@ReadOnly"
+                                    @onclick="() => EditType(index, x => x with { Icon = name }, now: true)">@SubjectIcon(name, "")</button>
+                        }
+                        @if (catalog.FindSprite(t.Icon) is null)
+                        {
+                            <span class="muted small">@(t.Icon.Length == 0 ? "No icon chosen" : t.Icon + " isn't a subject icon")</span>
+                        }
+                    </div>
+                </div>
+
+                <div class="sec">
+                    <h4>Default terms</h4>
+                    <div class="vterms">
+                        @foreach (var choice in VassalTermsView.TermChoices(catalog))
+                        {
+                            var term = choice.Term.Key;
+                            var current = VassalTermsView.TermValue(t, term) ?? "";
+                            <label class="vterm">
+                                <span>@choice.Term.Name</span>
+                                <select value="@current" aria-label="@choice.Term.Name" disabled="@ReadOnly" @onchange="e => SetTerm(index, term, e)">
+                                    <option value="">— not set</option>
+                                    @if (current.Length > 0 && !choice.Values.Any(x => Same(x.Key, current)))
+                                    {
+                                        <option value="@current">@(current + " (can't be used)")</option>
+                                    }
+                                    @foreach (var value in choice.Values)
+                                    {
+                                        <option value="@value.Key">@value.Name</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        <div class="vterm lock">
+                            <span>@(catalog.FindTerm(VassalValidator.ForcedTerms[0].Key)?.Name ?? "Specialist role")</span>
+                            <span class="muted small">none@(specialists.Length > 0 ? $" ({specialists} are locked to their own types)" : "")</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sec">
+                    <h4>Contribution: allowed range and default</h4>
+                    <div class="muted small mb6">Bar: −75% (overlord pays) · 0 · +75% (subject pays). Handles = allowed range, yellow mark = the type's default.</div>
+                    @foreach (var row in rows)
+                    {
+                        @RowView(row, issues, index, null)
+                    }
+                </div>
+
+                <div class="sec">
+                    <h4>Who can offer it, and the AI</h4>
+                    <div class="row3">
+                        <label class="f">
+                            Requirements
+                            <select class="in" value="@t.RequirementsFrom" disabled="@ReadOnly" @onchange="e => SetRequirements(index, e)">
+                                @foreach (var c in VassalTermsView.RequirementChoices(t.RequirementsFrom, catalog))
+                                {
+                                    <option value="@c.Key">@c.Label</option>
+                                }
+                            </select>
+                        </label>
+                        <div class="f">
+                            Players can pick it
+                            <span class="swl">
+                                <button class="sw sm @(t.PlayersCanPick ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(t.PlayersCanPick ? "true" : "false")"
+                                        aria-label="Players can pick it" disabled="@ReadOnly" @onclick="() => EditType(index, x => x with { PlayersCanPick = !x.PlayersCanPick }, now: true)"></button>
+                                <span class="small">@(t.PlayersCanPick ? "in the negotiation screen" : "hidden from players")</span>
+                            </span>
+                        </div>
+                        <div class="f">
+                            AI proposes it
+                            <span class="swl">
+                                <button class="sw sm @(t.AiProposes ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(t.AiProposes ? "true" : "false")"
+                                        aria-label="AI proposes it" disabled="@ReadOnly" @onclick="() => EditType(index, x => x with { AiProposes = !x.AiProposes }, now: true)"></button>
+                                <span class="small">@(t.AiProposes ? "AI empires offer it" : "AI empires don't offer it")</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="row3 mt6">
+                        <label class="f">
+                            AI weight as overlord
+                            <input class="in" type="number" min="0" step="1" value="@Int(t.OverlordWeight)" disabled="@ReadOnly"
+                                   @oninput="e => SetTypeWeight(index, e, overlord: true)" @onchange="Commit" />
+                        </label>
+                        <label class="f">
+                            AI weight as subject
+                            <input class="in" type="number" min="0" step="1" value="@Int(t.SubjectWeight)" disabled="@ReadOnly"
+                                   @oninput="e => SetTypeWeight(index, e, overlord: false)" @onchange="Commit" />
+                        </label>
+                    </div>
+                    <div class="muted small mt4">
+                        How much AI overlords and AI subjects favour this type when they choose one@(copied is { OverlordWeight: not null } ? $" ({copied.Name}: {copied.OverlordWeight} / {copied.SubjectWeight?.ToString(CultureInfo.InvariantCulture) ?? "?"})" : "").
+                    </div>
+                </div>
+
+                <div class="sec">
+                    <h4>Generated</h4>
+                    <pre class="code">@AddonBuilder.VassalText(t, catalog)</pre>
+                </div>
+                @(IssueList(issues, "✔ No problems", "A subject type with errors (✖) isn't added to the game."))
+            </div>
+        }
+        else if (sp is not null)
+        {
+            var p = sp;
+            var rows = VassalTermsView.BuiltInRows(p, v, catalog, check);
+            var editIssues = EditIssues(v.BaseTypeEdits, e => e.Type, p.Key, check.TypeEdits);
+            var changed = VassalTermsView.TypeEditOf(v, p.Key) is not null;
+            <div class="card" @key="(1, p.Key, inputsVersion)">
+                <div class="vhead">
+                    @SubjectIcon(p.Icon, "vhi")
+                    <div class="grow">
+                        <h3>@VassalTermsView.PresetLabel(p, catalog)</h3>
+                        <div class="muted small">Built-in subject type · @VassalTermsView.PresetNote(p) · <span class="mono">@p.Key</span></div>
+                    </div>
+                    @if (!ReadOnly)
+                    {
+                        <button @onclick="() => NewType(-1, p)" title="A new custom type with this one's terms, ranges and requirements">Copy as new type</button>
+                    }
+                </div>
+                <div class="sec">
+                    <h4>Contribution: allowed range and default</h4>
+                    <div class="muted small mb6">
+                        Only the contribution of built-in types changes here: your range replaces the game's (dashed) for this type. Bar: −75% (overlord pays) · 0 ·
+                        +75% (subject pays); yellow mark = the default an agreement starts at.
+                    </div>
+                    @foreach (var row in rows)
+                    {
+                        @RowView(row, editIssues, -1, p.Key)
+                    }
+                    @if (rows.Any(r => r.Tiered))
+                    {
+                        <div class="note">tier: the game's range also depends on other conditions, such as the specialist tier. The range shown is the one without them; yours applies at every tier.</div>
+                    }
+                </div>
+                @(IssueList(editIssues, changed ? "✔ No problems" : "✔ Unchanged: the game's ranges", "A change with errors (✖) isn't added to the game."))
+            </div>
+        }
+        else
+        {
+            <div class="card note">No subject types found: your mod list has no agreement presets (Overlord).</div>
+        }
+    </div>
+}
+else
+{
+    var groups = v.Groups ?? [];
+    var (gi, bg) = SelectedGroup(groups, catalog);
+    <div class="vg">
+        <div class="vgl">
+            @foreach (var g in catalog.Groups)
+            {
+                var key = g.Key;
+                var isSel = gi < 0 && bg is not null && Same(bg.Key, key);
+                var editIssues = EditIssues(v.BaseGroupEdits, e => e.Group, key, check.GroupEdits);
+                <div class="vgc @(isSel ? "sel" : "")" role="button" tabindex="0" aria-pressed="@(isSel ? "true" : "false")" title="@key"
+                     @onclick="() => SelectBuiltInGroup(key)" @onkeydown="e => RowKey(e, () => SelectBuiltInGroup(key))">
+                    <div class="gt">
+                        <b>@g.Name</b>
+                        <span class="gtags">
+                            <span class="muted small">@VassalTermsView.GroupNote(g, catalog)</span>
+                            @if (VassalTermsView.GroupEditOf(v, key) is not null)
+                            {
+                                <span class="tag t-chg">changed</span>
+                            }
+                            @Badge(editIssues)
+                        </span>
+                    </div>
+                    <div class="vchips">
+                        @foreach (var r in VassalTermsView.ResourcesOf(g, v))
+                        {
+                            @ResChip(r, g.Resources.Contains(r, StringComparer.OrdinalIgnoreCase) ? "" : "add", null)
+                        }
+                    </div>
+                </div>
+            }
+            @for (var i = 0; i < groups.Count; i++)
+            {
+                var index = i;
+                var g = groups[i];
+                var isSel = gi == index;
+                <div class="vgc @(isSel ? "sel" : "")" role="button" tabindex="0" aria-pressed="@(isSel ? "true" : "false")" title="@g.Key"
+                     @onclick="() => SelectCustomGroup(index)" @onkeydown="e => RowKey(e, () => SelectCustomGroup(index))">
+                    <div class="gt">
+                        <b>@VassalTermsView.GroupLabel(g)</b>
+                        <span class="gtags">
+                            <span class="tag t-custom">new</span>
+                            @Badge(check.Groups[i])
+                        </span>
+                    </div>
+                    <div class="vchips">
+                        @foreach (var r in g.Resources ?? [])
+                        {
+                            @ResChip(r, "add", null)
+                        }
+                        @if ((g.Resources?.Count ?? 0) == 0)
+                        {
+                            <span class="muted small">No resources yet</span>
+                        }
+                    </div>
+                </div>
+            }
+            @if (!ReadOnly)
+            {
+                <button class="vnew" @onclick="NewGroup">＋ New resource group</button>
+            }
+        </div>
+
+        @if (gi >= 0)
+        {
+            var index = gi;
+            var g = groups[gi];
+            var issues = check.Groups[gi];
+            var auto = VassalTermsView.IsAutoGroupKey(g.Key, g.Name);
+            var baseKind = baseCustom ? GroupBaseRange.Custom : VassalTermsView.BaseRange(g);
+            <div class="card" @key="(2, index, inputsVersion)">
+                <div class="vhead">
+                    <div class="grow">
+                        <h3>@VassalTermsView.GroupLabel(g)</h3>
+                        <div class="muted small">Custom group · <span class="mono">@g.Key</span></div>
+                    </div>
+                    @if (!ReadOnly)
+                    {
+                        <button class="danger" @onclick="() => confirmDelete = true">Delete</button>
+                    }
+                </div>
+                @if (!ReadOnly && confirmDelete)
+                {
+                    <div class="tdel">
+                        <span>Delete <b>@VassalTermsView.GroupLabel(g)</b>? Subject types lose their range for it. This can't be undone.</span>
+                        <button class="danger" @onclick="() => DeleteGroup(index)">Delete</button>
+                        <button @onclick="() => confirmDelete = false">Cancel</button>
+                    </div>
+                }
+                @(ResourcesSection(v, g.Key, g.Resources ?? [], null,
+                    r => EditGroup(index, x => VassalTermsView.AddResource(x, r), now: true),
+                    r => EditGroup(index, x => VassalTermsView.RemoveResource(x, r), now: true)))
+
+                <div class="sec">
+                    <h4>Settings</h4>
+                    <div class="row3">
+                        <label class="f">
+                            Name
+                            <input class="in" value="@g.Name" disabled="@ReadOnly" @oninput="e => SetGroupName(index, e)" />
+                        </label>
+                        <label class="f" title="@(auto ? "Made from the name until you edit it" : "Edited by hand: renaming keeps it")">
+                            @(auto ? "Key (generated)" : "Key")
+                            <input class="in mono" value="@g.Key" spellcheck="false" disabled="@ReadOnly" @oninput="e => SetGroupKey(index, e)" />
+                        </label>
+                        <label class="f">
+                            Value weight
+                            <input class="in" type="number" step="any" value="@VassalTermsView.Number(g.Weight)" disabled="@ReadOnly"
+                                   @oninput="e => SetCustomWeight(index, e)" @onchange="Commit" />
+                        </label>
+                    </div>
+                    <div class="muted small mt4">Value weight: how much a percent of this group counts toward loyalty and AI acceptance@(WeightsHint(catalog)).</div>
+                    <div class="row2 mt6">
+                        <label class="f">
+                            Range for types you haven't set
+                            <select class="in" value="@baseKind.ToString()" disabled="@ReadOnly" @onchange="e => SetBaseKind(index, e)">
+                                <option value="@nameof(GroupBaseRange.NotAllowed)">Not allowed</option>
+                                <option value="@nameof(GroupBaseRange.Full)">−75% … +75%</option>
+                                <option value="@nameof(GroupBaseRange.Custom)">Another range</option>
+                            </select>
+                        </label>
+                        @if (baseKind == GroupBaseRange.Custom)
+                        {
+                            <div class="f">
+                                Minimum and maximum (%)
+                                <span class="swl">
+                                    <input class="num" type="number" min="-75" max="75" step="5" value="@VassalTermsView.ToPercent(g.BaseMin)" aria-label="Minimum for types you haven't set"
+                                           disabled="@ReadOnly" @oninput="e => SetBase(index, e, max: false, now: false)" @onchange="e => SetBase(index, e, max: false, now: true)" />
+                                    <span>…</span>
+                                    <input class="num" type="number" min="-75" max="75" step="5" value="@VassalTermsView.ToPercent(g.BaseMax)" aria-label="Maximum for types you haven't set"
+                                           disabled="@ReadOnly" @oninput="e => SetBase(index, e, max: true, now: false)" @onchange="e => SetBase(index, e, max: true, now: true)" />
+                                </span>
+                            </div>
+                        }
+                    </div>
+                    <div class="muted small mt4">Subject types with a range of their own for this group (on the Subject types tab) use theirs.</div>
+                </div>
+
+                <div class="sec">
+                    <h4>Shown for</h4>
+                    <div class="vchips">
+                        @foreach (var shown in g.ShownFor ?? [])
+                        {
+                            var key = shown;
+                            <span class="rc plain" title="@key">
+                                @VassalTermsView.TypeLabel(key, v, catalog)
+                                @if (!ReadOnly)
+                                {
+                                    <button class="x" title="Not shown for this type" @onclick="() => EditGroup(index, x => VassalTermsView.RemoveShownFor(x, key), now: true)">✕</button>
+                                }
+                            </span>
+                        }
+                        @if (!ReadOnly && picker != Picker.ShownFor)
+                        {
+                            <button class="rc btn2" @onclick="() => OpenPicker(Picker.ShownFor)">＋ Subject type</button>
+                        }
+                        @if ((g.ShownFor?.Count ?? 0) == 0)
+                        {
+                            <span class="muted small">none chosen: shown for all subject types</span>
+                        }
+                    </div>
+                    @if (!ReadOnly && picker == Picker.ShownFor)
+                    {
+                        var choices = VassalTermsView.ShownForChoices(g, v, catalog);
+                        <div class="drop">
+                            @foreach (var c in choices)
+                            {
+                                var key = c.Key;
+                                <button class="ditem" @onclick="() => AddShownFor(index, key)">
+                                    <span class="dn">@c.Label</span>
+                                    <span class="k">@(c.Custom ? key + " · custom" : key)</span>
+                                </button>
+                            }
+                            @if (choices.Count == 0)
+                            {
+                                <div class="dnote">Every subject type is chosen.</div>
+                            }
+                            <button class="ditem close" @onclick="ClosePicker">Close</button>
+                        </div>
+                    }
+                </div>
+
+                @(IssueList(issues, "✔ Each resource is in only one group (a resource in two groups would be taxed twice, so that is blocked).",
+                    "A resource group with errors (✖) isn't added to the game."))
+                <div class="sec">
+                    <h4>Generated</h4>
+                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog)</pre>
+                </div>
+            </div>
+        }
+        else if (bg is not null)
+        {
+            var g = bg;
+            var key = g.Key;
+            var edit = VassalTermsView.GroupEditOf(v, key);
+            var editIssues = EditIssues(v.BaseGroupEdits, e => e.Group, key, check.GroupEdits);
+            var weight = edit?.Weight ?? g.Weight;
+            <div class="card" @key="(3, key, inputsVersion)">
+                <div class="vhead">
+                    <div class="grow">
+                        <h3>@g.Name</h3>
+                        <div class="muted small">Built-in group · @VassalTermsView.GroupNote(g, catalog) · <span class="mono">@key</span></div>
+                    </div>
+                    @if (!ReadOnly && edit is not null)
+                    {
+                        <button @onclick="() => ResetGroup(key)" title="Back to the game's resources and value weight">↺ Game's values</button>
+                    }
+                </div>
+                @(ResourcesSection(v, key, VassalTermsView.ResourcesOf(g, v), g.Resources,
+                    r => Edit(s => VassalTermsView.AddBuiltInResource(s, catalog, key, r), now: true),
+                    r => Edit(s => VassalTermsView.RemoveBuiltInResource(s, catalog, key, r), now: true)))
+
+                <div class="sec">
+                    <h4>Settings</h4>
+                    <div class="row3">
+                        <label class="f">
+                            Value weight
+                            <input class="in @(edit?.Weight is not null ? "chg" : "")" type="number" step="any" value="@(weight is { } w ? VassalTermsView.Number(w) : "")"
+                                   placeholder="—" disabled="@ReadOnly" @oninput="e => SetBuiltInWeight(key, e)" @onchange="Commit" />
+                        </label>
+                    </div>
+                    <div class="muted small mt4">
+                        Value weight: how much a percent of this group counts toward loyalty and AI acceptance@(WeightsHint(catalog)). Each subject type's range is set on
+                        the Subject types tab.
+                    </div>
+                </div>
+                @(IssueList(editIssues, edit is null ? "✔ Unchanged: the game's resources and value weight" : "✔ Each resource is in only one group.",
+                    "A change with errors (✖) isn't added to the game."))
+                <div class="sec">
+                    <h4>Generated</h4>
+                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog)</pre>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="card note">No resource groups found: your mod list has no Contribution values (Overlord).</div>
+        }
+    </div>
+}
+
+@code {
+    enum Picker { None, Resource, ShownFor }
+
+    /// <summary>The settings shown: this PC's with the unsaved edits, or the host's when <see cref="ReadOnly"/>.</summary>
+    [Parameter, EditorRequired] public AddonSettings Settings { get; set; } = new();
+
+    /// <summary>The current game's agreement terms, presets, resource groups and subject icons.</summary>
+    [Parameter, EditorRequired] public VassalCatalog Catalog { get; set; } = VassalCatalog.Empty;
+
+    /// <summary>Resource names and icons (the Marketplace's catalog); keys are shown without it.</summary>
+    [Parameter] public MarketCatalog? Market { get; set; }
+
+    [Parameter] public bool ReadOnly { get; set; }
+
+    [Parameter] public EventCallback<TechnologiesEditor.SettingsEdit> OnEdit { get; set; }
+
+    bool groupsTab;
+
+    // The selected subject type: the custom one at selCustom when there is one, else the built-in selPreset, else the first built-in one.
+    int selCustom;
+    string? selPreset;
+
+    // The selected resource group, likewise.
+    int selGroup;
+    string? selBuiltInGroup;
+
+    bool confirmDelete;
+    bool baseCustom; // "Another range" is chosen for the selected custom group's range for types without one
+
+    Picker picker;
+    string pickerSearch = "";
+    ElementReference pickerInput;
+    bool focusPicker;
+
+    // A number input held text that isn't a valid value: when it's left, the inputs are recreated with the values in force.
+    bool staleInput;
+    int inputsVersion;
+
+    bool disposed;
+
+    // The issues of every item, for the settings and catalog they were found for.
+    (VassalTermsSettings Settings, VassalCatalog Catalog, VassalCheck Check)? checkFor;
+
+    // Subject icons of the catalog they were loaded from (null while loading or missing); each loads once, off the UI thread.
+    readonly Dictionary<string, string?> iconUris = new(StringComparer.OrdinalIgnoreCase);
+    VassalCatalog? iconsOf;
+    bool iconRenderQueued;
+
+    static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    static string Text(ChangeEventArgs e) => e.Value?.ToString() ?? "";
+
+    static int? Int(ChangeEventArgs e) =>
+        int.TryParse(Text(e).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    static double? Double(ChangeEventArgs e) =>
+        double.TryParse(Text(e).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null;
+
+    // A whole percentage on the game's 5% steps within its limits.
+    static bool OnStep(int percent) => percent % 5 == 0 && percent >= VassalTermsView.ToPercent(VassalCatalog.MinContribution)
+        && percent <= VassalTermsView.ToPercent(VassalCatalog.MaxContribution);
+
+    static string Messages(IReadOnlyList<VassalIssue> issues) =>
+        string.Join((char)10, issues.Select(i => (i.Level == TechIssueLevel.Error ? "✖ " : "⚠ ") + i.Message));
+
+    // The game's value weights, for the hint: " (game: Basic 0.5, Advanced 0.5, …)"; empty without any.
+    static string WeightsHint(VassalCatalog catalog)
+    {
+        var weights = catalog.Groups.Where(g => g.Weight is not null && !g.Locked).Select(g => g.Name + " " + VassalTermsView.Number(g.Weight!.Value)).ToList();
+        return weights.Count == 0 ? "" : " (game: " + string.Join(", ", weights) + ")";
+    }
+
+    // Positions on the bar: the slider thumbs (14 px) travel between 7 px from either end.
+    static string Fraction(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+
+    static string LeftStyle(double fraction) => "left: calc(7px + (100% - 14px) * " + Fraction(VassalTermsView.BarPosition(fraction)) + ")";
+
+    static string SpanStyle(double min, double max) =>
+        LeftStyle(min) + "; width: max(3px, calc((100% - 14px) * " + Fraction(VassalTermsView.BarPosition(max) - VassalTermsView.BarPosition(min)) + "))";
+
+    // The issues of a built-in item's change (none without one).
+    static IReadOnlyList<VassalIssue> EditIssues<T>(IReadOnlyList<T>? edits, Func<T, string> keyOf, string key, IReadOnlyList<IReadOnlyList<VassalIssue>> issues)
+    {
+        var list = edits ?? [];
+        for (var i = 0; i < list.Count && i < issues.Count; i++)
+            if (Same(keyOf(list[i]), key)) return issues[i];
+        return [];
+    }
+
+    VassalCheck CheckOf(VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        if (checkFor is { } last && ReferenceEquals(last.Settings, settings) && ReferenceEquals(last.Catalog, catalog)) return last.Check;
+        var check = VassalValidator.Check(settings, catalog);
+        checkFor = (settings, catalog, check);
+        return check;
+    }
+
+    (int Custom, PresetInfo? Preset) SelectedType(IReadOnlyList<SubjectType> types, IReadOnlyList<PresetInfo> presets)
+    {
+        if (selCustom >= 0 && selCustom < types.Count) return (selCustom, null);
+        var preset = selPreset is null ? null : presets.FirstOrDefault(p => Same(p.Key, selPreset));
+        return (-1, preset ?? presets.FirstOrDefault());
+    }
+
+    (int Custom, ResourceGroupInfo? BuiltIn) SelectedGroup(IReadOnlyList<ResourceGroup> groups, VassalCatalog catalog)
+    {
+        if (selGroup >= 0 && selGroup < groups.Count) return (selGroup, null);
+        var group = selBuiltInGroup is null ? null : catalog.FindGroup(selBuiltInGroup);
+        return (-1, group ?? catalog.Groups.FirstOrDefault());
+    }
+
+    RenderFragment Badge(IReadOnlyList<VassalIssue> issues)
+    {
+        var level = VassalTermsView.Badge(issues);
+        if (level is null) return _ => { };
+        return @<span class="vbadge @(level == TechIssueLevel.Error ? "err" : "warn")" title="@Messages(issues)">!</span>;
+    }
+
+    RenderFragment IssueList(IReadOnlyList<VassalIssue> issues, string ok, string errorNote)
+    {
+        return @<div class="issues">
+            @if (issues.Count == 0)
+            {
+                <div class="iss ok">@ok</div>
+            }
+            @foreach (var issue in issues)
+            {
+                var error = issue.Level == TechIssueLevel.Error;
+                <div class="iss @(error ? "err" : "warn")">@((error ? "✖ " : "⚠ ") + issue.Message)</div>
+            }
+            @if (issues.Any(i => i.Level == TechIssueLevel.Error))
+            {
+                <div class="muted small">@errorNote</div>
+            }
+        </div>;
+    }
+
+    RenderFragment SubjectIcon(string? sprite, string css)
+    {
+        var uri = sprite is null ? null : IconUri(sprite);
+        if (uri is not null) return @<img class="@css" src="@uri" alt="" />;
+        return @<span class="@css ph"></span>;
+    }
+
+    RenderFragment ResImg(string resource)
+    {
+        if (Market?.Find(resource)?.IconUri is { } uri) return @<img src="@uri" alt="" />;
+        return @<span class="ph"></span>;
+    }
+
+    string ResName(string resource) => Market?.Find(resource)?.Name is { Length: > 0 } name ? name : resource;
+
+    RenderFragment ResChip(string resource, string css, Func<Task>? remove)
+    {
+        return @<span class="rc @css" title="@resource">
+            @ResImg(resource)
+            @ResName(resource)
+            @if (remove is not null)
+            {
+                <button class="x" title="Take it out of this group" @onclick="remove">✕</button>
+            }
+        </span>;
+    }
+
+    // A group's resources with the search to add more; game (a built-in group's resources in the game) marks the added ones.
+    RenderFragment ResourcesSection(VassalTermsSettings settings, string group, IReadOnlyList<string> resources, IReadOnlyList<string>? game,
+        Func<string, Task> add, Func<string, Task> remove)
+    {
+        return @<div class="sec">
+            <h4>Resources</h4>
+            <div class="vchips">
+                @foreach (var r in resources)
+                {
+                    var key = r;
+                    @ResChip(key, game is not null && game.Contains(key, StringComparer.OrdinalIgnoreCase) ? "" : "add", ReadOnly ? null : () => remove(key))
+                }
+                @if (resources.Count == 0)
+                {
+                    <span class="muted small">No resources</span>
+                }
+                @if (!ReadOnly && picker != Picker.Resource)
+                {
+                    <button class="rc btn2" @onclick="() => OpenPicker(Picker.Resource)">＋ Add resource (any from your mod list)</button>
+                }
+            </div>
+            @if (!ReadOnly && picker == Picker.Resource)
+            {
+                var choices = VassalTermsView.SearchResources(settings, Catalog, Market, group, resources, pickerSearch);
+                <div class="picker">
+                    <div class="prow">
+                        <input class="in" @ref="pickerInput" placeholder="Search resources by name or key…" aria-label="Search resources" value="@pickerSearch"
+                               @oninput="e => pickerSearch = Text(e)" @onkeydown="e => ResourceKey(e, choices, add)" />
+                        <button class="x" title="Close" @onclick="ClosePicker">✕</button>
+                    </div>
+                    <div class="drop">
+                        @foreach (var c in choices.Items)
+                        {
+                            var key = c.Key;
+                            <button class="ditem" disabled="@(c.InGroup is not null)" title="@(c.InGroup is { } other ? $"Already in {other}: take it out there first" : key)"
+                                    @onclick="() => PickResource(key, add)">
+                                <span class="dn">
+                                    @if (c.IconUri is { } uri)
+                                    {
+                                        <img class="pi" src="@uri" alt="" />
+                                    }
+                                    @c.Name
+                                </span>
+                                <span class="k">@(c.InGroup is { } owner ? key + " · in " + owner : key)</span>
+                            </button>
+                        }
+                        @if (choices.Total == 0)
+                        {
+                            <div class="dnote">No resource matches.</div>
+                        }
+                        else if (choices.More > 0)
+                        {
+                            <div class="dnote">… @choices.More more: type to narrow it down</div>
+                        }
+                    </div>
+                </div>
+            }
+            <div class="muted small mt6">A contribution in this group also blocks trade deals for these resources between overlord and subject.</div>
+        </div>;
+    }
+
+    // One group's row of a subject type's contribution: a custom type's (custom, its index) or a built-in type's (preset, its key). A group the
+    // type never sees (locked to other presets, or not in its Shown for) is only listed, unless the type has a range for it anyway.
+    RenderFragment RowView(ContributionRow row, IReadOnlyList<VassalIssue> issues, int custom, string? preset)
+    {
+        var g = row.Group;
+        var shown = row.Shown;
+        var allowed = row.Allowed;
+        var unseen = !row.Offered && row.Entry is null;
+        var builtInType = preset is not null;
+        var editable = !ReadOnly && (builtInType || allowed) && !unseen;
+        var bad = issues.Any(i => i.Level == TechIssueLevel.Error && Same(i.Group, g.Key));
+        var changed = builtInType && row.Entry is not null;
+        var minOnTop = shown.Min >= shown.Max && shown.Min > 0;
+        return @<div class="crow @(allowed && !unseen ? "" : "off") @(bad ? "bad" : "")">
+            <div class="cg">
+                @if (!builtInType)
+                {
+                    <button class="sw sm @(allowed ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(allowed ? "true" : "false")"
+                            aria-label="@($"{g.Name} allowed")" title="@(allowed ? "Allowed: click to not allow it" : "Not allowed: click to allow it")"
+                            disabled="@(ReadOnly || unseen)" @onclick="() => SetAllowed(custom, g, !allowed)"></button>
+                }
+                <div class="cgt">
+                    <div class="gn">
+                        @g.Name
+                        @if (g.Custom && g.Known)
+                        {
+                            <span class="tag t-custom">new group</span>
+                        }
+                    </div>
+                    <div class="gi">
+                        @foreach (var r in g.Resources)
+                        {
+                            <span title="@ResName(r)">@ResImg(r)</span>
+                        }
+                    </div>
+                    @if (!g.Known)
+                    {
+                        <div class="muted small">unknown group</div>
+                    }
+                    else if (!row.Offered)
+                    {
+                        <div class="muted small">only for @VassalTermsView.OnlyForText(g, VassalTermsView.Vassal(Settings), Catalog)</div>
+                    }
+                </div>
+            </div>
+            <div class="vbar">
+                <span class="trk"></span>
+                <span class="zero"></span>
+                @if (row.Game is { } reference && !unseen && !VassalTermsView.IsNotAllowed(reference))
+                {
+                    <span class="gref" style="@SpanStyle(reference.Min, reference.Max)" title="@($"The game: {VassalTermsView.RangeText(reference)}")"></span>
+                }
+                @if (allowed && !unseen)
+                {
+                    <i class="fill" style="@SpanStyle(shown.Min, shown.Max)"></i>
+                    <b class="dflt" style="@LeftStyle(shown.Default)" title="@($"Default {VassalTermsView.Percent(shown.Default)}")"></b>
+                }
+                <input type="range" class="@(minOnTop ? "top" : "")" min="-75" max="75" step="5" value="@VassalTermsView.ToPercent(shown.Min)"
+                       aria-label="@($"{g.Name} minimum")" disabled="@(!editable)" @oninput="e => SetSide(custom, preset, g, e, max: false)" />
+                <input type="range" min="-75" max="75" step="5" value="@VassalTermsView.ToPercent(shown.Max)"
+                       aria-label="@($"{g.Name} maximum")" disabled="@(!editable)" @oninput="e => SetSide(custom, preset, g, e, max: true)" />
+            </div>
+            <div class="nums">
+                @if (unseen)
+                {
+                    <span>not shown for this type</span>
+                }
+                else
+                {
+                    <span class="@(changed ? "y" : "")">@VassalTermsView.RangeText(shown)</span>
+                }
+                @if (allowed && !unseen)
+                {
+                    <span class="drow">
+                        default
+                        <input class="num @(changed ? "chg" : "")" type="number" min="@VassalTermsView.ToPercent(shown.Min)" max="@VassalTermsView.ToPercent(shown.Max)" step="5"
+                               value="@VassalTermsView.ToPercent(shown.Default)" aria-label="@($"{g.Name} default in percent")" disabled="@(!editable)"
+                               @oninput="e => SetDefault(custom, preset, g, shown, e, now: false)" @onchange="e => SetDefault(custom, preset, g, shown, e, now: true)" />
+                        %
+                    </span>
+                }
+                @if (row.Game is { } game && !unseen)
+                {
+                    <span class="muted">
+                        game: @VassalTermsView.RangeText(game)@(Math.Abs(game.Default) > 1e-9 ? ", default " + VassalTermsView.Percent(game.Default) : "")
+                        @if (row.Tiered)
+                        {
+                            <span class="tag t-lock" title="The game's range also depends on other conditions, such as the specialist tier">tier</span>
+                        }
+                        @if (!ReadOnly && row.Entry is not null)
+                        {
+                            <button class="reset" title="Back to the game's range and default" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
+                        }
+                    </span>
+                }
+            </div>
+        </div>;
+    }
+
+    // The URI of a subject icon when loaded; otherwise starts loading it and re-renders shortly after it arrives.
+    string? IconUri(string name)
+    {
+        var catalog = Catalog;
+        if (!ReferenceEquals(iconsOf, catalog))
+        {
+            iconUris.Clear();
+            iconsOf = catalog;
+        }
+        if (iconUris.TryGetValue(name, out var known)) return known;
+        if (catalog.FindSprite(name) is null) return iconUris[name] = null;
+        var load = catalog.IconUriAsync(name);
+        if (load.IsCompletedSuccessfully) return iconUris[name] = load.Result;
+        iconUris[name] = null;
+        _ = IconLoadedAsync(catalog, name, load);
+        return null;
+    }
+
+    async Task IconLoadedAsync(VassalCatalog catalog, string name, Task<string?> load)
+    {
+        string? uri;
+        try { uri = await load; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return; }
+        if (uri is null) return;
+        await InvokeAsync(() =>
+        {
+            if (disposed || !ReferenceEquals(iconsOf, catalog)) return;
+            iconUris[name] = uri;
+            if (iconRenderQueued) return;
+            iconRenderQueued = true;
+            _ = RenderSoonAsync();
+        });
+    }
+
+    // Icons arrive one by one: one render shows the ones that arrived meanwhile.
+    async Task RenderSoonAsync()
+    {
+        await Task.Delay(50);
+        await InvokeAsync(() =>
+        {
+            iconRenderQueued = false;
+            if (!disposed) StateHasChanged();
+        });
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusPicker) return;
+        focusPicker = false;
+        try { await pickerInput.FocusAsync(); }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException or TaskCanceledException) { }
+    }
+
+    Task Edit(Func<AddonSettings, AddonSettings> change, bool now) =>
+        ReadOnly ? Task.CompletedTask : OnEdit.InvokeAsync(new TechnologiesEditor.SettingsEdit(change, now));
+
+    Task EditType(int index, Func<SubjectType, SubjectType> edit, bool now) => Edit(s => VassalTermsView.EditType(s, index, edit), now);
+
+    Task EditGroup(int index, Func<ResourceGroup, ResourceGroup> edit, bool now) => Edit(s => VassalTermsView.EditGroup(s, index, edit), now);
+
+    void ShowTab(bool groups)
+    {
+        if (groupsTab == groups) return;
+        groupsTab = groups;
+        ResetSelection();
+    }
+
+    void SelectCustom(int index)
+    {
+        if (selCustom == index) return;
+        selCustom = index;
+        ResetSelection();
+    }
+
+    void SelectPreset(string key)
+    {
+        if (selCustom < 0 && selPreset == key) return;
+        selCustom = -1;
+        selPreset = key;
+        ResetSelection();
+    }
+
+    void SelectCustomGroup(int index)
+    {
+        if (selGroup == index) return;
+        selGroup = index;
+        ResetSelection();
+    }
+
+    void SelectBuiltInGroup(string key)
+    {
+        if (selGroup < 0 && selBuiltInGroup == key) return;
+        selGroup = -1;
+        selBuiltInGroup = key;
+        ResetSelection();
+    }
+
+    void ResetSelection()
+    {
+        confirmDelete = false;
+        baseCustom = false;
+        ClosePicker();
+    }
+
+    static void RowKey(KeyboardEventArgs e, Action select)
+    {
+        if (e.Key is "Enter" or " ") select();
+    }
+
+    // A copy of the custom type at custom, else of the built-in preset (a blank type without one), selected once added.
+    async Task NewType(int custom, PresetInfo? preset)
+    {
+        if (ReadOnly) return;
+        var catalog = Catalog;
+        var count = VassalTermsView.Types(Settings).Count;
+        await Edit(s =>
+        {
+            var v = VassalTermsView.Vassal(s);
+            var types = v.Types ?? [];
+            var type = custom >= 0 && custom < types.Count ? VassalTermsView.CopyType(v, catalog, types[custom]) : VassalTermsView.NewType(v, catalog, preset);
+            return VassalTermsView.AddType(s, type);
+        }, now: true);
+        selCustom = count;
+        ResetSelection();
+        inputsVersion++;
+    }
+
+    async Task DeleteType(int index)
+    {
+        if (ReadOnly) return;
+        var catalog = Catalog;
+        var count = VassalTermsView.Types(Settings).Count;
+        await Edit(s => VassalTermsView.RemoveType(s, index, catalog), now: true);
+        selCustom = Math.Min(index, count - 2); // none left: a built-in type is shown
+        ResetSelection();
+        inputsVersion++;
+    }
+
+    async Task NewGroup()
+    {
+        if (ReadOnly) return;
+        var catalog = Catalog;
+        var count = VassalTermsView.Groups(Settings).Count;
+        await Edit(s => VassalTermsView.AddGroup(s, VassalTermsView.NewGroup(VassalTermsView.Vassal(s), catalog)), now: true);
+        selGroup = count;
+        ResetSelection();
+        inputsVersion++;
+    }
+
+    async Task DeleteGroup(int index)
+    {
+        if (ReadOnly) return;
+        var catalog = Catalog;
+        var count = VassalTermsView.Groups(Settings).Count;
+        await Edit(s => VassalTermsView.RemoveGroup(s, index, catalog), now: true);
+        selGroup = Math.Min(index, count - 2);
+        ResetSelection();
+        inputsVersion++;
+    }
+
+    // Renaming also renames a generated key, and what refers to it follows (see VassalTermsView.RenameType).
+    Task SetTypeName(int index, ChangeEventArgs e)
+    {
+        var name = Text(e);
+        var catalog = Catalog;
+        return Edit(s => VassalTermsView.RenameType(s, index, name, catalog), now: false);
+    }
+
+    Task SetTypeKey(int index, ChangeEventArgs e)
+    {
+        var key = Text(e);
+        var catalog = Catalog;
+        return Edit(s => VassalTermsView.SetTypeKey(s, index, key, catalog), now: false);
+    }
+
+    Task SetTypeText(int index, ChangeEventArgs e, Func<SubjectType, string, SubjectType> set)
+    {
+        var text = Text(e);
+        return EditType(index, t => set(t, text), now: false);
+    }
+
+    Task SetTerm(int index, string term, ChangeEventArgs e)
+    {
+        var value = Text(e);
+        return EditType(index, t => VassalTermsView.SetTerm(t, term, value), now: true);
+    }
+
+    Task SetRequirements(int index, ChangeEventArgs e)
+    {
+        var from = Text(e);
+        return EditType(index, t => t with { RequirementsFrom = from }, now: true);
+    }
+
+    Task SetTypeWeight(int index, ChangeEventArgs e, bool overlord)
+    {
+        if (Int(e) is not (>= 0 and var weight))
+        {
+            staleInput = true;
+            return Task.CompletedTask;
+        }
+        return EditType(index, t => overlord ? t with { OverlordWeight = weight } : t with { SubjectWeight = weight }, now: false);
+    }
+
+    Task SetAllowed(int custom, VassalGroupRef group, bool allowed)
+    {
+        inputsVersion++;
+        return EditType(custom, t => VassalTermsView.SetAllowed(t, group, allowed), now: true);
+    }
+
+    // A custom type's range (custom, its index) or a built-in type's (preset, its key) for a group, edited from the one in force.
+    Task EditRow(int custom, string? preset, VassalGroupRef group, Func<GroupRange, GroupRange> edit, bool now)
+    {
+        var catalog = Catalog;
+        return preset is not null
+            ? Edit(s => VassalTermsView.EditTypeRange(s, catalog, preset, group.Key, edit), now)
+            : EditType(custom, t => VassalTermsView.EditRange(t, group, edit), now);
+    }
+
+    // A slider handle moved (5% steps; the other handle is pushed along). Saved after a pause, like typing.
+    Task SetSide(int custom, string? preset, VassalGroupRef group, ChangeEventArgs e, bool max)
+    {
+        if (Int(e) is not { } percent) return Task.CompletedTask;
+        var value = percent / 100.0;
+        return EditRow(custom, preset, group, r => max ? VassalTermsView.WithMax(r, value) : VassalTermsView.WithMin(r, value), now: false);
+    }
+
+    // While typing, a default on the steps within the range is saved; anything else waits until the input is left, then is put on the steps
+    // and within the range.
+    Task SetDefault(int custom, string? preset, VassalGroupRef group, GroupRange shown, ChangeEventArgs e, bool now)
+    {
+        var percent = Int(e);
+        if (!now)
+        {
+            if (percent is not { } p || !OnStep(p) || p < VassalTermsView.ToPercent(shown.Min) || p > VassalTermsView.ToPercent(shown.Max))
+            {
+                staleInput = true;
+                return Task.CompletedTask;
+            }
+        }
+        else if (staleInput)
+        {
+            staleInput = false;
+            inputsVersion++;
+        }
+        if (percent is not { } value) return Task.CompletedTask;
+        return EditRow(custom, preset, group, r => VassalTermsView.WithDefault(r, value / 100.0), now);
+    }
+
+    Task ResetRow(string preset, string group)
+    {
+        inputsVersion++;
+        return Edit(s => VassalTermsView.ResetTypeRange(s, preset, group), now: true);
+    }
+
+    Task SetGroupName(int index, ChangeEventArgs e)
+    {
+        var name = Text(e);
+        var catalog = Catalog;
+        return Edit(s => VassalTermsView.RenameGroup(s, index, name, catalog), now: false);
+    }
+
+    Task SetGroupKey(int index, ChangeEventArgs e)
+    {
+        var key = Text(e);
+        var catalog = Catalog;
+        return Edit(s => VassalTermsView.SetGroupKey(s, index, key, catalog), now: false);
+    }
+
+    Task SetCustomWeight(int index, ChangeEventArgs e)
+    {
+        if (Double(e) is not { } weight)
+        {
+            staleInput = true;
+            return Task.CompletedTask;
+        }
+        return EditGroup(index, g => g with { Weight = weight }, now: false);
+    }
+
+    Task SetBuiltInWeight(string group, ChangeEventArgs e)
+    {
+        if (Double(e) is not { } weight)
+        {
+            staleInput = true;
+            return Task.CompletedTask;
+        }
+        var catalog = Catalog;
+        return Edit(s => VassalTermsView.SetBuiltInWeight(s, catalog, group, weight), now: false);
+    }
+
+    Task ResetGroup(string group)
+    {
+        inputsVersion++;
+        return Edit(s => VassalTermsView.ResetGroupEdit(s, group), now: true);
+    }
+
+    Task SetBaseKind(int index, ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<GroupBaseRange>(Text(e), out var kind)) return Task.CompletedTask;
+        baseCustom = kind == GroupBaseRange.Custom;
+        return baseCustom ? Task.CompletedTask : EditGroup(index, g => VassalTermsView.WithBaseRange(g, kind), now: true);
+    }
+
+    // The range for types without one, typed in percent: saved while on the steps, else put on them when the input is left. The other end
+    // moves along when they would cross.
+    Task SetBase(int index, ChangeEventArgs e, bool max, bool now)
+    {
+        var percent = Int(e);
+        if (!now && (percent is not { } p || !OnStep(p)))
+        {
+            staleInput = true;
+            return Task.CompletedTask;
+        }
+        if (now && staleInput)
+        {
+            staleInput = false;
+            inputsVersion++;
+        }
+        if (percent is not { } value) return Task.CompletedTask;
+        var fraction = VassalTermsView.FromPercent(value);
+        return EditGroup(index, g => max
+            ? VassalTermsView.WithBase(g, Math.Min(g.BaseMin, fraction), fraction)
+            : VassalTermsView.WithBase(g, fraction, Math.Max(g.BaseMax, fraction)), now);
+    }
+
+    Task AddShownFor(int index, string type)
+    {
+        ClosePicker();
+        return EditGroup(index, g => VassalTermsView.AddShownFor(g, type), now: true);
+    }
+
+    // A number input was left or Enter was pressed: if its text was rejected, show the value in force again.
+    void Commit()
+    {
+        if (!staleInput) return;
+        staleInput = false;
+        inputsVersion++;
+    }
+
+    void OpenPicker(Picker kind)
+    {
+        picker = kind;
+        pickerSearch = "";
+        focusPicker = kind == Picker.Resource;
+    }
+
+    void ClosePicker()
+    {
+        picker = Picker.None;
+        pickerSearch = "";
+    }
+
+    Task PickResource(string resource, Func<string, Task> add)
+    {
+        ClosePicker();
+        return add(resource);
+    }
+
+    // Enter adds the first free match, Escape closes the search.
+    Task ResourceKey(KeyboardEventArgs e, SearchResult<ResourceChoice> choices, Func<string, Task> add)
+    {
+        if (e.Key == "Escape")
+        {
+            ClosePicker();
+            return Task.CompletedTask;
+        }
+        if (e.Key != "Enter") return Task.CompletedTask;
+        var first = choices.Items.FirstOrDefault(c => c.InGroup is null);
+        return first is null ? Task.CompletedTask : PickResource(first.Key, add);
+    }
+
+    public void Dispose() => disposed = true;
+}

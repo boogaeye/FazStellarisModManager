@@ -112,6 +112,37 @@ public class FramingTests
     }
 
     [Fact]
+    public async Task Round_trips_the_hosts_vassal_terms()
+    {
+        var snap = new MachineSnapshot("PC", "v4.5", "C:/game", DateTime.UtcNow, new ModSnapshot("base", "Stellaris", "", null, null, null, "", 0, []), [], []);
+        var list = new ModList("L", [], []);
+        var addons = new AddonSettings(true, VassalTerms: new VassalTermsSettings(
+            Types:
+            [
+                new SubjectType("preset_faz_mining_concession", "Mining Concession", "Mines for the overlord.", "Ore flows upward.",
+                    "GFX_diplomacy_status_is_satrapy", "preset_tributary",
+                    Terms: new Dictionary<string, string> { ["subject_expand"] = "subject_can_expand_with_tithe", ["joins_overlord_wars"] = "joins_overlord_wars_none" },
+                    Contribution: [new GroupRange("resource_subsidies_basic", 0.15, 0.6, 0.3), new GroupRange("resource_subsidies_faz_rare", -0.25, 0.5)],
+                    RequirementsFrom: "preset_tributary", PlayersCanPick: false, AiProposes: false, OverlordWeight: 60, SubjectWeight: 40),
+            ],
+            BaseTypeEdits: [new TypeEdit("preset_vassal", [new GroupRange("resource_subsidies_basic", -0.3, 0.6, 0.1)])],
+            Groups: [new ResourceGroup("resource_subsidies_faz_rare", "Rare", ["sr_zro", "nanites"], Weight: 2, BaseMin: -0.1, BaseMax: 0.25,
+                ShownFor: ["preset_faz_mining_concession", "preset_vassal"])],
+            BaseGroupEdits: [new GroupEdit("resource_subsidies_strategic", Weight: 1.25), new GroupEdit("resource_subsidies_advanced", [])]));
+
+        var welcome = (Welcome)(await RoundTrip(new Welcome("id", list, snap, addons)))!;
+        var target = (HostTargetUpdate)(await RoundTrip(new HostTargetUpdate(list, snap, addons)))!;
+
+        Assert.Equal(addons, welcome.Addons);
+        Assert.Equal(addons, target.Addons);
+        var vassal = welcome.Addons!.VassalTerms!;
+        Assert.Equal("subject_can_expand_with_tithe", vassal.Types![0].Terms!["subject_expand"]);
+        Assert.Equal(-0.25, vassal.Types[0].Contribution![1].Min);
+        Assert.Null(vassal.BaseGroupEdits![0].Resources);
+        Assert.Empty(vassal.BaseGroupEdits[1].Resources!);
+    }
+
+    [Fact]
     public async Task Header_is_little_endian_length_of_a_gzip_body()
     {
         var ms = new MemoryStream();
