@@ -153,7 +153,7 @@ public sealed record TechnologiesSettings(bool Enabled = true, IReadOnlyList<Cus
 
 /// <summary>
 /// One custom technology; the defaults are the base game's repeatables'. <see cref="Ethics"/> are regular ethic keys (e.g.
-/// ethic_authoritarian, whose fanatic variant counts too) or ethic_gestalt_consciousness, any of which allows it; <see cref="Prerequisites"/>
+/// ethic_authoritarian, whose fanatic and absolute variants count too) or ethic_gestalt_consciousness, any of which allows it; <see cref="Prerequisites"/>
 /// are tech keys; <see cref="Modifiers"/> apply per level on repeatables, and <see cref="CostPerLevel"/> only counts for them. Compares by
 /// value, including the lists (in order; an empty list equals null). <see cref="TechValidator"/> says whether it can be built.
 /// </summary>

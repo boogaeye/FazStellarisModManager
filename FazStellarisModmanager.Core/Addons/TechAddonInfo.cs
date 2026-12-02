@@ -11,10 +11,10 @@ public sealed record TechInfo(string Key, string Name, string? Area, int? Tier, 
 public sealed record TechCategoryInfo(string Key, string Name);
 
 /// <summary>
-/// A regular ethic of common/ethics (or gestalt consciousness), with its localised name (else the key) and the key of its fanatic variant
-/// when that ethic exists. <see cref="IconUri"/> stays null until <see cref="TechAddonCatalog.LoadIcons"/>.
+/// A regular ethic of common/ethics (or gestalt consciousness), with its localised name (else the key) and the keys of its fanatic and
+/// absolute (Stellaris 4.6) variants when those ethics exist. <see cref="IconUri"/> stays null until <see cref="TechAddonCatalog.LoadIcons"/>.
 /// </summary>
-public sealed record EthicInfo(string Key, string Name, string? FanaticKey, string? IconUri = null);
+public sealed record EthicInfo(string Key, string Name, string? FanaticKey, string? AbsoluteKey = null, string? IconUri = null);
 
 /// <summary>
 /// A modifier a tech can give. <see cref="Category"/> is as the game's modifiers.log lists it (e.g. "Countries, AI Economy"), null when the

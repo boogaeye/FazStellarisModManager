@@ -19,6 +19,7 @@ public sealed class TechAddonCatalog
     public const string EthicsFolder = "common/ethics";
     public const string EthicIconFolder = "gfx/interface/icons/ethics";
     public const string FanaticPrefix = "ethic_fanatic_";
+    public const string AbsolutePrefix = "ethic_absolute_";
     public const string GestaltEthic = "ethic_gestalt_consciousness";
 
     // modifiers.log lists one "- key, Category: …" line per modifier after this line.
@@ -80,7 +81,7 @@ public sealed class TechAddonCatalog
     /// <summary>The tech categories, in load order.</summary>
     public IReadOnlyList<TechCategoryInfo> Categories { get; }
 
-    /// <summary>The regular ethics and gestalt consciousness (not the fanatic variants), in load order.</summary>
+    /// <summary>The regular ethics and gestalt consciousness (not the fanatic or absolute variants), in load order.</summary>
     public IReadOnlyList<EthicInfo> Ethics { get; }
 
     /// <summary>The modifiers a tech can give, sorted by key: this PC's modifiers.log when it has one, else every localised modifier name.</summary>
@@ -95,7 +96,7 @@ public sealed class TechAddonCatalog
 
     public TechCategoryInfo? FindCategory(string key) => _categories.GetValueOrDefault(key);
 
-    /// <summary>A regular ethic or gestalt consciousness; null for fanatic variants.</summary>
+    /// <summary>A regular ethic or gestalt consciousness; null for fanatic and absolute variants.</summary>
     public EthicInfo? FindEthic(string key) => _ethics.GetValueOrDefault(key);
 
     public ModifierInfo? FindModifier(string key) => _modifiers.GetValueOrDefault(key);
@@ -184,17 +185,21 @@ public sealed class TechAddonCatalog
         return icons;
     }
 
-    // A fanatic variant is the ethic's fanatic_variant when that ethic exists, else ethic_fanatic_<suffix> when that exists. Ethics named
-    // ethic_fanatic_… or with a regular_variant are fanatic variants themselves.
+    // A fanatic variant is the ethic's fanatic_variant when that ethic exists, else ethic_fanatic_<suffix> when that exists; an absolute
+    // variant (Stellaris 4.6) likewise from absolute_variant, else ethic_absolute_<suffix>. Ethics named ethic_fanatic_… or
+    // ethic_absolute_…, or with a regular_variant, are variants themselves.
     static List<EthicInfo> ReadEthics(Dictionary<string, PdxBlock> definitions, Func<string, string> name)
     {
         var keys = definitions.Keys.ToDictionary(k => k, StringComparer.OrdinalIgnoreCase);
         string? Existing(string? key) => key is not null && keys.TryGetValue(key, out var spelled) ? spelled : null;
+        string? Variant(KeyValuePair<string, PdxBlock> d, string field, string prefix) =>
+            Existing(d.Value.GetString(field))
+            ?? (d.Key.StartsWith("ethic_", StringComparison.OrdinalIgnoreCase) ? Existing(prefix + d.Key["ethic_".Length..]) : null);
         return definitions
-            .Where(d => !d.Key.StartsWith(FanaticPrefix, StringComparison.OrdinalIgnoreCase) && d.Value.GetString("regular_variant") is null)
-            .Select(d => new EthicInfo(d.Key, name(d.Key),
-                Existing(d.Value.GetString("fanatic_variant"))
-                ?? (d.Key.StartsWith("ethic_", StringComparison.OrdinalIgnoreCase) ? Existing(FanaticPrefix + d.Key["ethic_".Length..]) : null)))
+            .Where(d => !d.Key.StartsWith(FanaticPrefix, StringComparison.OrdinalIgnoreCase)
+                && !d.Key.StartsWith(AbsolutePrefix, StringComparison.OrdinalIgnoreCase)
+                && d.Value.GetString("regular_variant") is null)
+            .Select(d => new EthicInfo(d.Key, name(d.Key), Variant(d, "fanatic_variant", FanaticPrefix), Variant(d, "absolute_variant", AbsolutePrefix)))
             .ToList();
     }
 

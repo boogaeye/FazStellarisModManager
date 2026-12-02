@@ -79,7 +79,7 @@ public class AddonBuilderTests
         AddonBuilder.Build(new AddonCatalogs(game.Catalog(), Techs, VassalCatalog.Empty), settings, version);
 
     // The game's techs as Apply reads them (file names only): a tech to require, two categories, ethics (authoritarian with its fanatic
-    // variant, materialist without one, gestalt) and two tech icons.
+    // and absolute variants, materialist without either, gestalt) and two tech icons.
     static readonly TechAddonCatalog Techs = TechGame();
 
     static TechAddonCatalog TechGame()
@@ -89,7 +89,7 @@ public class AddonBuilderTests
             .Base("common/technology/00_soc_tech.txt", "tech_galactic_administration = { area = society tier = 3 category = { statecraft } }" + Lf)
             .Base("common/technology/category/00_category.txt", "statecraft = { }" + Lf + "particles = { }" + Lf)
             .Base("common/ethics/00_ethics.txt", "ethic_authoritarian = { }" + Lf + "ethic_fanatic_authoritarian = { }" + Lf
-                + "ethic_materialist = { }" + Lf + "ethic_gestalt_consciousness = { }" + Lf)
+                + "ethic_absolute_authoritarian = { }" + Lf + "ethic_materialist = { }" + Lf + "ethic_gestalt_consciousness = { }" + Lf)
             .Bytes("Base game", "gfx/interface/icons/technologies/repeatable_diplomacy_tech.dds", dds)
             .Bytes("Base game", "gfx/interface/icons/technologies/tech_lasers_1.dds", dds);
         return f.TechCatalog();
@@ -145,6 +145,7 @@ public class AddonBuilderTests
         		OR = {
         			has_ethic = ethic_authoritarian
         			has_ethic = ethic_fanatic_authoritarian
+        			has_ethic = ethic_absolute_authoritarian
         		}
         	}
         	prerequisites = { "tech_galactic_administration" }
@@ -576,7 +577,7 @@ public class AddonBuilderTests
     }
 
     [Fact]
-    public void A_repeatable_ethic_locked_tech_is_written_with_the_fanatic_variant()
+    public void A_repeatable_ethic_locked_tech_is_written_with_the_fanatic_and_absolute_variants()
     {
         using var game = Game();
 
@@ -632,7 +633,7 @@ public class AddonBuilderTests
     }
 
     [Fact]
-    public void Ethics_without_a_fanatic_variant_are_listed_alone()
+    public void Ethics_without_fanatic_or_absolute_variants_are_listed_alone()
     {
         using var game = Game();
 

@@ -216,7 +216,7 @@ public static class AddonBuilder
         (TechBlock(tech, catalog), LocalisationHeader + Lf + TechLocalisation(tech));
 
     // One tech's block: the base game's repeatable layout, with the repeatable-only lines, the rare flag, the ethics (each regular ethic with
-    // its fanatic variant when the game has one) and the prerequisites only when they apply. Empty groups of lines are left out with their
+    // its fanatic and absolute variants when the game has them) and the prerequisites only when they apply. Empty groups of lines are left out with their
     // blank line.
     static string TechBlock(CustomTech tech, TechAddonCatalog catalog)
     {
@@ -231,7 +231,7 @@ public static class AddonBuilder
         var conditions = new List<string>();
         if (tech.Ethics is { Count: > 0 } ethics)
         {
-            var keys = ethics.SelectMany(e => catalog.FindEthic(e) is { } info ? new[] { info.Key, info.FanaticKey } : [e]).OfType<string>();
+            var keys = ethics.SelectMany(e => catalog.FindEthic(e) is { } info ? new[] { info.Key, info.FanaticKey, info.AbsoluteKey } : [e]).OfType<string>();
             conditions.Add("potential = {" + Lf + T(2) + "OR = {" + Lf + string.Concat(keys.Select(k => T(3) + "has_ethic = " + k + Lf)) + T(2) + "}" + Lf + T(1) + "}");
         }
         if (tech.Prerequisites is { Count: > 0 } prerequisites)

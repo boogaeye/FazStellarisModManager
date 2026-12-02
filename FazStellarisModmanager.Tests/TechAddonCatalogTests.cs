@@ -171,6 +171,35 @@ public class TechAddonCatalogTests
         Assert.All(c.Ethics, e => Assert.Null(e.IconUri));
     }
 
+    [Fact]
+    public void Absolute_variants_belong_to_their_regular_ethic_and_are_not_listed()
+    {
+        // Stellaris 4.6: ethic_absolute_<x> next to ethic_fanatic_<x>, linked by absolute_variant (else found by name).
+        using var f = new MarketFixture()
+            .Base("common/ethics/00_ethics.txt", """
+                ethic_absolute_authoritarian = { fanatic_variant = ethic_fanatic_authoritarian regular_variant = ethic_authoritarian }
+                ethic_fanatic_authoritarian = { absolute_variant = ethic_absolute_authoritarian regular_variant = ethic_authoritarian }
+                ethic_authoritarian = { absolute_variant = ethic_absolute_authoritarian fanatic_variant = ethic_fanatic_authoritarian }
+                ethic_militarist = { cost = 1 }
+                ethic_fanatic_militarist = { cost = 2 }
+                ethic_absolute_militarist = { cost = 3 }
+                ethic_pacifist = { absolute_variant = ethic_missing }
+                ethic_gestalt_consciousness = { cost = 3 }
+                """);
+
+        var c = f.TechCatalog();
+
+        Assert.Equal(new (string, string?, string?)[]
+        {
+            ("ethic_authoritarian", "ethic_fanatic_authoritarian", "ethic_absolute_authoritarian"),
+            ("ethic_militarist", "ethic_fanatic_militarist", "ethic_absolute_militarist"),
+            ("ethic_pacifist", null, null),
+            ("ethic_gestalt_consciousness", null, null),
+        }, c.Ethics.Select(e => (e.Key, e.FanaticKey, e.AbsoluteKey)));
+        Assert.Null(c.FindEthic("ethic_absolute_authoritarian"));
+        Assert.Null(c.FindEthic("ethic_absolute_militarist"));
+    }
+
     const string Log = """
         [17:13:11][modifier.cpp:2274]:
          == MODIFIER DOCUMENTATION ==
