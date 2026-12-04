@@ -176,7 +176,7 @@ For each buildable custom type:
     	extra_term_text_overlord = faz_conditions_<slug>_text
     }
     ```
-    Empty modifier blocks are left out. Lines are in settings order.
+    Empty modifier blocks are left out. `extra_term_text_subject` is written only when the type has subject bonuses, and `extra_term_text_overlord` only when it has overlord bonuses (the game's `naval_cap_satrapy` only has the subject line). Lines are in settings order.
   - The preset's `discrete_terms` gains `{ key = faz_subject_conditions value = faz_conditions_<slug> }`, after the forced terms.
 - **Levels:**
   - The preset's `specialist_type` becomes `specialist_faz_<slug>` instead of `specialist_none`.
@@ -215,7 +215,10 @@ For each buildable custom type:
   `modifier = { set = X agreement_preset = <preset> has_active_specialization = <specialist> specialist_tier = N } # Faz Addons`
   - Every level ≥ 2 gets a line, even when it equals the previous one, so it doesn't matter whether `specialist_tier` means "exactly" or "at least".
   - Groups level I doesn't allow stay `set = 0` at every level (one line, as today).
-  - **TypeEdit with Levels** (base-game specialists): one tier line per explicit `LevelRanges` entry, using the preset's real specialist key, written after the edit's level-1 line for that group. When the edit has no level-1 line for the group, the tier lines are appended at the end of the block, where they still win at their level.
+  - **TypeEdit with Levels** (base-game specialists), using the preset's real specialist key:
+    - **A group with a level-1 entry in the edit:** after its level-1 line, write a tier line for **every** level 2..count. Each uses the effective range (the edit's entry, else the game's range at that level), because the appended level-1 line would otherwise win at those levels.
+    - **A group with only level entries:** one tier line per explicit entry, appended at the end of the block, where it still wins at its level.
+    - Either way the output matches `SubjectRanges.AtEdit`.
 - **Localisation** (the existing vassal loc file):
   - `faz_subject_conditions: "Conditions"`, and per type `faz_conditions_<slug>: "<Name> Conditions"` and `faz_conditions_<slug>_text: "$MODIFIER$"`.
   - **Specialists:**
