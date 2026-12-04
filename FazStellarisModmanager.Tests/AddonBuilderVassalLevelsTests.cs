@@ -100,6 +100,7 @@ public class AddonBuilderVassalLevelsTests
     static readonly string ConcessionPresetText = MarketFixture.LfText("""
         preset_faz_mining_concession = {
         	icon = "GFX_diplomacy_status_is_satrapy"
+        	specialist_type = specialist_faz_mining_concession
         	term_data = {
         		discrete_terms = {
         			{ key = subject_integration value = subject_can_not_be_integrated }

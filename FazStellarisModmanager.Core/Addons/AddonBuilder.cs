@@ -554,7 +554,10 @@ public static partial class AddonBuilder
             .Where(r => Math.Round(r.Default, 4) != 0)
             .ToList();
 
-        var lines = new List<string> { "icon = " + Quote + type.Icon + Quote, "term_data = {", Tab + "discrete_terms = {" };
+        var lines = new List<string> { "icon = " + Quote + type.Icon + Quote };
+        // Like the game's specialist presets: without it the negotiation view doesn't show the preset's specialist and its levels.
+        if (type.Levels is not null) lines.Add("specialist_type = " + VassalValidator.SpecialistKey(type.Key));
+        lines.AddRange(["term_data = {", Tab + "discrete_terms = {"]);
         lines.AddRange(terms.Select(t => T(2) + "{ key = " + t.Key + " value = " + t.Value + " }"));
         lines.Add(Tab + "}");
         if (defaults.Count > 0)
