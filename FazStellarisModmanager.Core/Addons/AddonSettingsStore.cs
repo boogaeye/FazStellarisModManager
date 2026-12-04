@@ -27,9 +27,9 @@ public static class AddonSettingsStore
     /// Without "key": null and blank keys, which a hand-edited file or a session host can send; neither means anything. The same goes for
     /// null techs and null items in a tech's lists; a tech's null texts become empty (which the validator reports). Vassal terms are cleaned
     /// the same way: null types, groups, edits, ranges and list items are dropped, null texts become empty, and terms with a null or blank
-    /// key or a null value are dropped. The same goes for a type's bonuses and levels and a type change's level ranges, and a type change's level
-    /// entries left without ranges are dropped too (they count as none: see SubjectRanges.HasLevelRanges); levels whose steps are all null stay
-    /// on with no steps, which the validator reports.
+    /// key or a null value are dropped. The same goes for a type's bonuses, levels (null perk names become empty) and blocked values and a type
+    /// change's level ranges, and a type change's level entries left without ranges are dropped too (they count as none: see
+    /// SubjectRanges.HasLevelRanges); levels whose steps are all null stay on with no steps, which the validator reports.
     /// </summary>
     internal static AddonSettings Clean(AddonSettings s)
     {
@@ -102,6 +102,7 @@ public static class AddonSettingsStore
             SubjectBonuses = Bonuses(t.SubjectBonuses),
             OverlordBonuses = Bonuses(t.OverlordBonuses),
             Levels = t.Levels is { } levels ? Clean(levels) : null,
+            Blocked = Kept(t.Blocked?.Where(b => (string?)b is not null)),
         };
     }
 
@@ -111,7 +112,14 @@ public static class AddonSettingsStore
         LikedEthic = l.LikedEthic ?? "",
         DislikedEthic = l.DislikedEthic ?? "",
         Steps = Kept(l.Steps?.Where(s => (SubjectLevel?)s is not null)
-            .Select(s => s with { Subject = Bonuses(s.Subject), Overlord = Bonuses(s.Overlord), Contribution = Ranges(s.Contribution) })),
+            .Select(s => s with
+            {
+                Subject = Bonuses(s.Subject),
+                Overlord = Bonuses(s.Overlord),
+                Contribution = Ranges(s.Contribution),
+                SubjectPerk = s.SubjectPerk ?? "",
+                OverlordPerk = s.OverlordPerk ?? "",
+            })),
     };
 
     static IReadOnlyList<Bonus>? Bonuses(IReadOnlyList<Bonus>? bonuses) =>

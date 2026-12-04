@@ -181,7 +181,10 @@ public sealed class VassalCatalog
         var valueDefinitionsByKey = valueDefinitions.ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
 
         var values = valueDefinitions
-            .Select(d => new AgreementTermValueInfo(d.Key, Name(d.Key), d.Block.GetString("term"), NamesPreset(d.Block.GetBlock("potential"))))
+            .Select(d => new AgreementTermValueInfo(d.Key, Name(d.Key), d.Block.GetString("term"), NamesPreset(d.Block.GetBlock("potential")))
+            {
+                NotAllowedFor = ExcludedPresets(d.Block.GetBlock("possible")),
+            })
             .ToList();
         var terms = termDefinitions
             .Select(d => new AgreementTermInfo(d.Key, Name(d.Key), d.Block.GetString("term_type"), IsYes(d.Block.GetString("hidden")),
@@ -497,6 +500,35 @@ public sealed class VassalCatalog
                 && NamesPreset(b)) return true;
         }
         return potential.Items.OfType<PdxBlock>().Any(NamesPreset);
+    }
+
+    // The presets a value's possible excludes (see AgreementTermValueInfo.NotAllowedFor): from its top-level entries, "NOT = { agreement_preset
+    // = P }" with nothing else, alone or directly in a custom_tooltip, and "NOR = { agreement_preset = P … }" with nothing else; each once.
+    static IReadOnlyList<string> ExcludedPresets(PdxBlock? possible)
+    {
+        if (possible is null) return [];
+        var presets = new List<string>();
+        foreach (var e in possible.Entries)
+        {
+            if (e.Value is not PdxBlock block) continue;
+            if (Is(e, "custom_tooltip"))
+            {
+                foreach (var inner in block.Entries.Where(x => Is(x, "NOT")))
+                    presets.AddRange(OnlyPresets((PdxBlock)inner.Value, one: true) ?? []);
+            }
+            else if (Is(e, "NOT") || Is(e, "NOR"))
+                presets.AddRange(OnlyPresets(block, one: Is(e, "NOT")) ?? []);
+        }
+        return presets.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        static bool Is(PdxEntry e, string key) => e.Value is PdxBlock && e.Op == "=" && e.Key.Equals(key, StringComparison.OrdinalIgnoreCase);
+
+        // The presets of a block holding only "agreement_preset = P" entries (exactly one with one); null for anything else.
+        static List<string>? OnlyPresets(PdxBlock b, bool one) =>
+            b.Items.Count == 0 && b.Entries.Count > 0 && (!one || b.Entries.Count == 1)
+            && b.Entries.All(x => x.Value is string && x.Op == "=" && x.Key.Equals("agreement_preset", StringComparison.OrdinalIgnoreCase))
+                ? b.Entries.Select(x => (string)x.Value).ToList()
+                : null;
     }
 
     // The keys of the winning common/strategic_resources files' definitions, in the order of their last definitions (as MarketCatalog).

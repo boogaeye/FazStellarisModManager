@@ -269,20 +269,20 @@ public static partial class AddonBuilder
     /// <summary>
     /// The vassal terms' files, from what <see cref="VassalValidator.Buildable"/> keeps (items with errors are left out):
     /// <list type="bullet">
-    /// <item>each winning common/agreement_term_values file holding a built-in group that changes, under its own name and edited in place (see
-    /// <see cref="GroupFiles"/>);</item>
+    /// <item>each winning common/agreement_term_values file holding a built-in group that changes, a value a custom type blocks or the game's
+    /// diplomatic weight value a custom type is excluded from, under its own name and edited in place (see <see cref="TermValueFiles"/>);</item>
     /// <item>each winning common/agreement_presets file holding a built-in type whose defaults change, likewise (see <see cref="PresetFiles"/>);</item>
     /// <item>the custom groups in <see cref="VassalGroupsPath"/>, followed by the custom types' term values for their bonuses and levels, and the
     /// custom types in <see cref="VassalPresetsPath"/>, in settings order, with numbers only (no @variables);</item>
     /// <item>the bonuses' hidden term, and the specialists, perks and level-up messages of the custom types with levels (see
     /// <see cref="LevelFiles"/>);</item>
-    /// <item>their names in <see cref="VassalLocalisationPath"/>.</item>
+    /// <item>their names, and the tooltip of the values they block, in <see cref="VassalLocalisationPath"/>.</item>
     /// </list>
     /// The ethics of the specialists' loyalty changes come from <paramref name="techs"/> (the mod files).
     /// </summary>
     static IEnumerable<(string Path, byte[] Bytes)> VassalFiles(VassalCatalog catalog, TechAddonCatalog techs, VassalBuild build)
     {
-        foreach (var file in GroupFiles(catalog, build)) yield return file;
+        foreach (var file in TermValueFiles(catalog, build)) yield return file;
         foreach (var file in PresetFiles(catalog, build)) yield return file;
         var values = build.Groups.Select(g => GroupBlock(g, build, catalog)).Concat(build.Types.SelectMany(t => TypeValueBlocks(t, techs))).ToList();
         if (values.Count > 0)
@@ -294,7 +294,8 @@ public static partial class AddonBuilder
             yield return (VassalLocalisationPath, [.. Bom, .. Encoding.UTF8.GetBytes(LocalisationHeader + Lf
                 + string.Concat(build.Types.Select(t => Loc(t.Key, t.Name) + Loc(t.Key + "_desc", t.Description) + Loc(t.Key + "_flavor_desc", t.Flavor)))
                 + string.Concat(build.Groups.Select(g => Loc(g.Key, g.Name)))
-                + LevelsLocalisation(build.Types))]);
+                + LevelsLocalisation(build.Types)
+                + BlockedLocalisation(build.Types, catalog))]);
     }
 
     /// <summary>
@@ -351,25 +352,35 @@ public static partial class AddonBuilder
 
     /// <summary>
     /// Agreement term values can't be overridden one at a time without losing the rest of the file's, so each winning term values file holding
-    /// a built-in group that changes is shipped whole under its own name (loading after the original replaces it), edited in place: the
-    /// group's resources (its "resources = { … }" contents, space-separated, keeping the braces' line layout) and value weight
+    /// a built-in group that changes, a value a custom type blocks, or the game's diplomatic weight value while a custom type has the switch is
+    /// shipped whole under its own name (loading after the original replaces it), edited in place, once with all its edits:
+    /// <list type="bullet">
+    /// <item>a group's resources (its "resources = { … }" contents, space-separated, keeping the braces' line layout) and value weight
     /// (subsidy_multiplier), and one "modifier = { set = … agreement_preset = … } # Faz Addons" line per type (and per specialist level, see
-    /// <see cref="TypeRanges"/>) at the end of its resource_min and resource_max (blocks added when missing). Every other byte stays the same.
+    /// <see cref="TypeRanges"/>) at the end of its resource_min and resource_max (blocks added when missing);</item>
+    /// <item>at the end of a value's last possible (a block added when missing), a line per type blocking it, and in the diplomatic weight value a
+    /// line per type with the switch (see <see cref="PossibleLines"/>), only in definitions with the value's term.</item>
+    /// </list>
+    /// Every other byte stays the same.
     /// </summary>
-    static IEnumerable<(string Path, byte[] Bytes)> GroupFiles(VassalCatalog catalog, VassalBuild build)
+    static IEnumerable<(string Path, byte[] Bytes)> TermValueFiles(VassalCatalog catalog, VassalBuild build)
     {
         var changes = catalog.Groups.Select(g => ChangeOf(g, build, catalog)).OfType<GroupChange>().ToDictionary(c => c.Key, StringComparer.OrdinalIgnoreCase);
-        if (changes.Count == 0) yield break;
+        var possible = PossibleLines(catalog, build.Types);
+        if (changes.Count == 0 && possible.Count == 0) yield break;
         foreach (var file in catalog.Files.Where(f => InFolder(f.Path, VassalCatalog.TermValuesFolder)))
         {
-            var keys = file.Keys.Where(changes.ContainsKey).ToList();
+            var keys = file.Keys.Where(k => changes.ContainsKey(k) || possible.ContainsKey(k)).ToList();
             if (keys.Count == 0) continue;
             var (bom, encoding, text) = Decode(file.Bytes);
             var eol = ScriptTextEditor.LineEnding(text);
             var edits = new TextEdits();
             foreach (var key in keys)
                 foreach (var (open, _) in ScriptTextEditor.FindBlocks(text, key))
-                    EditGroup(text, open, changes[key], eol, edits);
+                {
+                    if (changes.TryGetValue(key, out var change)) EditGroup(text, open, change, eol, edits);
+                    if (possible.TryGetValue(key, out var lines)) EditPossible(text, open, lines, eol, edits);
+                }
             text = edits.Apply(text);
             byte[] bytes = bom ? [.. Bom, .. encoding.GetBytes(text)] : encoding.GetBytes(text);
             if (!bytes.AsSpan().SequenceEqual(file.Bytes)) yield return (file.Path, bytes);

@@ -56,6 +56,34 @@ public static class VassalValidator
     /// <summary>The key of the perk of <paramref name="level"/> (1 to 3) that gives the subject's (or the overlord's) level bonuses.</summary>
     public static string PerkKey(string typeKey, int level, bool overlord) => $"faz_{Slug(typeKey)}_{level}_{(overlord ? "overlord" : "subject")}";
 
+    /// <summary>The localisation key of the tooltip a value a custom type blocks shows ("Not allowed for … preset.").</summary>
+    public static string NotAllowedKey(string typeKey) => "faz_not_allowed_" + Slug(typeKey);
+
+    /// <summary>The game's hidden term value that gives most subjects −50% diplomatic weight; <see cref="SubjectType.FullDiplomaticWeight"/> excludes a type from it.</summary>
+    public const string DiplomaticWeightValue = "naval_cap_unmodified";
+
+    /// <summary>
+    /// A term value a custom type can block (any case): a value of a term custom types set (one the negotiation screen shows, other than
+    /// Contribution) that isn't locked to a preset: exactly the values the editor's term choices offer (they use this too).
+    /// </summary>
+    public static bool IsBlockable(VassalCatalog catalog, string valueKey) =>
+        !string.IsNullOrEmpty(valueKey) && catalog.FindTermValue(valueKey) is { Locked: false, Term: { } term }
+        && catalog.FindTerm(term) is { Hidden: false, IsResource: false };
+
+    /// <summary>
+    /// The name of the perk of a custom type's <paramref name="level"/> (1 to 3) for the subject's (or the overlord's) bonuses: the level's
+    /// <see cref="SubjectLevel.SubjectPerk"/> (or <see cref="SubjectLevel.OverlordPerk"/>) trimmed, else "&lt;Name&gt; Bonuses I" ("&lt;Name&gt;
+    /// Advisory I" for the overlord) with the level in Roman numerals.
+    /// </summary>
+    public static string PerkName(SubjectType type, int level, bool overlord)
+    {
+        var steps = type.Levels?.Steps ?? [];
+        var step = level >= 1 && level <= steps.Count ? steps[level - 1] : null;
+        return (overlord ? step?.OverlordPerk : step?.SubjectPerk)?.Trim() is { Length: > 0 } name
+            ? name
+            : type.Name + (overlord ? " Advisory " : " Bonuses ") + Roman(level);
+    }
+
     // The part of a custom type's key after preset_faz_.
     static string Slug(string typeKey) => typeKey.StartsWith(TypePrefix, StringComparison.Ordinal) ? typeKey[TypePrefix.Length..] : typeKey;
 
@@ -159,6 +187,7 @@ public static class VassalValidator
             issues.Add(Error(nameof(SubjectType.Icon), t.Icon.Length == 0 ? "No icon is chosen." : $"Unknown icon '{t.Icon}': it isn't a subject icon sprite."));
         foreach (var (term, value) in (t.Terms ?? new Dictionary<string, string>()).OrderBy(kv => kv.Key, StringComparer.Ordinal))
             if (TermError(term, value ?? "", c) is { } message) issues.Add(Error(nameof(SubjectType.Terms), message));
+        BlockErrors(t, c, issues);
         RangeErrors(t.Contribution, groups, c, issues);
         if (t.RequirementsFrom.Length > 0 && c.FindPreset(t.RequirementsFrom) is null)
             issues.Add(Error(nameof(SubjectType.RequirementsFrom), $"Unknown subject type '{t.RequirementsFrom}' to copy the requirements from."));
@@ -262,6 +291,21 @@ public static class VassalValidator
         if (!SameKey(v.Term ?? "", info.Key)) return $"{v.Name} ({v.Key}) is a value of {v.Term ?? "no term"}, not of {info.Name}.";
         if (v.Locked) return $"{v.Name} ({v.Key}) is only for the subject type its conditions name.";
         return null;
+    }
+
+    // Blocked values (any case; those that can't be blocked are ignored, with a warning) must leave agreements of the type its starting values
+    // and at least one value of each term.
+    static void BlockErrors(SubjectType t, VassalCatalog c, List<VassalIssue> issues)
+    {
+        var blocked = new HashSet<string>(t.Blocked ?? [], StringComparer.OrdinalIgnoreCase);
+        if (blocked.Count == 0) return;
+        const string field = nameof(SubjectType.Terms);
+        foreach (var (term, value) in (t.Terms ?? new Dictionary<string, string>()).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            if (value is not null && TermError(term, value, c) is null && blocked.Contains(value))
+                issues.Add(Error(field, $"{c.FindTerm(term)!.Name}: the starting value {c.FindTermValue(value)!.Name} is blocked."));
+        foreach (var term in c.Terms.Where(x => !x.Hidden && !x.IsResource))
+            if (term.Values.Where(v => IsBlockable(c, v.Key)).ToList() is { Count: > 0 } values && values.All(v => blocked.Contains(v.Key)))
+                issues.Add(Error(field, $"{term.Name}: every value is blocked."));
     }
 
     static List<VassalIssue> TypeEditErrors(TypeEdit e, int self, IReadOnlyList<TypeEdit> edits, IReadOnlyList<ResourceGroup> groups, VassalCatalog c)
@@ -452,6 +496,12 @@ public static class VassalValidator
     {
         if ((t.Contribution?.Count ?? 0) == 0)
             yield return Warning(nameof(SubjectType.Contribution), "The type allows no resource group, so its agreements have no contribution.");
+        // The build skips what can't be blocked, and has nothing to exclude the type from without the game's value.
+        foreach (var key in (t.Blocked ?? []).Where(k => !IsBlockable(c, k)).Distinct(StringComparer.OrdinalIgnoreCase))
+            yield return Warning(nameof(SubjectType.Terms), $"{key} can't be blocked for custom types, so it's ignored.");
+        if (t.FullDiplomaticWeight && c.FindTermValue(DiplomaticWeightValue) is null)
+            yield return Warning(nameof(SubjectType.FullDiplomaticWeight),
+                $"The game's −50% diplomatic weight for subjects ({DiplomaticWeightValue}) isn't in the mod list, so the switch does nothing.");
         foreach (var w in BonusWarnings(t.SubjectBonuses, nameof(SubjectType.SubjectBonuses), "", techs)) yield return w;
         foreach (var w in BonusWarnings(t.OverlordBonuses, nameof(SubjectType.OverlordBonuses), "", techs)) yield return w;
         if (t.Levels is not { Steps: { Count: > 0 } steps }) yield break;

@@ -8,8 +8,11 @@ namespace FazStellarisModmanager.Core.Addons;
 /// <see cref="AddonBuilder.VassalPresetsPath"/>; <see cref="Conditions"/> (its bonuses) and <see cref="SpecialistValue"/> (its specialist_type
 /// value) are term values of <see cref="AddonBuilder.VassalGroupsPath"/>; <see cref="Specialist"/> is its block of
 /// <see cref="AddonBuilder.VassalSpecialistsPath"/> and <see cref="Perks"/> its lines of <see cref="AddonBuilder.VassalPerksPath"/>.
+/// <see cref="GameLines"/> holds the lines it adds to the game's term values, one per line as "&lt;value key&gt;: &lt;line&gt;": those of the
+/// values it blocks (in its order, without values it can't block or listed twice), then naval_cap_unmodified's when it keeps its full
+/// diplomatic weight.
 /// </summary>
-public sealed record VassalTypeText(string Preset, string Conditions, string SpecialistValue, string Specialist, string Perks);
+public sealed record VassalTypeText(string Preset, string Conditions, string SpecialistValue, string Specialist, string Perks, string GameLines = "");
 
 // Subject type bonuses and levels: the hidden term whose values give a custom type its bonuses, the specialist type, perks and level-up messages
 // of a custom type with levels, and the range lines of specialist levels.
@@ -30,16 +33,17 @@ public static partial class AddonBuilder
     const int LikedLoyalty = 5, LikedAcceptance = 25, DislikedLoyalty = -20, DislikedAcceptance = -100;
 
     /// <summary>
-    /// What Faz Addons writes for one custom subject type, whether it has errors or not (the build leaves those out): its preset block, and the
-    /// term values, specialist and perks of its bonuses and levels (see <see cref="VassalTypeText"/>). The loyalty changes' ethics come from
-    /// <paramref name="techs"/>.
+    /// What Faz Addons writes for one custom subject type, whether it has errors or not (the build leaves those out): its preset block, the
+    /// term values, specialist and perks of its bonuses and levels, and the lines it adds to the game's term values (see
+    /// <see cref="VassalTypeText"/>). The loyalty changes' ethics come from <paramref name="techs"/>.
     /// </summary>
     public static VassalTypeText VassalText(SubjectType type, VassalCatalog catalog, TechAddonCatalog techs) =>
         new(TypeBlock(type, catalog),
             HasBonuses(type) ? ConditionsBlock(type) : "",
             type.Levels is null ? "" : SpecialistValueBlock(type, type.Levels, techs),
             type.Levels is null ? "" : SpecialistBlock(type, type.Levels, techs),
-            string.Concat(Perks(type).Select(PerkLine)));
+            string.Concat(Perks(type).Select(PerkLine)),
+            GameLines(type, catalog));
 
     static bool HasBonuses(SubjectType t) => (t.SubjectBonuses?.Count ?? 0) + (t.OverlordBonuses?.Count ?? 0) > 0;
 
@@ -171,7 +175,8 @@ public static partial class AddonBuilder
     // "{ modifier = value … }" in settings order.
     static string Modifiers(IEnumerable<Bonus> bonuses) => "{" + string.Concat(bonuses.Select(b => " " + b.Modifier + " = " + Number(b.Value))) + " }";
 
-    // The names of the bonuses' term, and of each type's conditions, specialist, perks and level-up messages, worded like the game's own.
+    // The names of the bonuses' term, and of each type's conditions, specialist, perks (see VassalValidator.PerkName) and level-up messages,
+    // worded like the game's own.
     static string LevelsLocalisation(IReadOnlyList<SubjectType> types)
     {
         var sb = new StringBuilder();
@@ -188,14 +193,12 @@ public static partial class AddonBuilder
             sb.Append(Loc(key, t.Name)).Append(Loc(key + "_desc", t.Description))
                 .Append(Loc(key + "_subject_modifier", t.Name)).Append(Loc(key + "_subject_modifier_desc", ""))
                 .Append(Loc(key + "_overlord_modifier", t.Name + " Advisory")).Append(Loc(key + "_overlord_modifier_desc", ""));
-            foreach (var p in Perks(t)) sb.Append(Loc(p.Key, t.Name + (p.Overlord ? " Advisory " : " Bonuses ") + Roman(p.Level)));
+            foreach (var p in Perks(t)) sb.Append(Loc(p.Key, VassalValidator.PerkName(t, p.Level, p.Overlord)));
             sb.Append(Loc("MESSAGE_SUBJECT_LEVEL_UP_" + key + "_TITLE", t.Name + " Specialist Subject Leveled Up"))
                 .Append(Loc("MESSAGE_WE_LEVEL_UP_" + key + "_TITLE", t.Name + " $MESSAGE_WE_LEVEL_UP_TITLE$"));
         }
         return sb.ToString();
     }
-
-    static string Roman(int level) => level switch { 1 => "I", 2 => "II", 3 => "III", _ => Int(level) };
 
     // ---- Range lines
 

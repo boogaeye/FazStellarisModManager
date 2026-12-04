@@ -16,7 +16,15 @@ public sealed record AgreementTermInfo(string Key, string Name, string? TermType
 /// <see cref="Locked"/>: its potential names an agreement preset (outside NOT and NOR), so only that preset's agreements offer it, as with the
 /// specialists and the protectorate.
 /// </summary>
-public sealed record AgreementTermValueInfo(string Key, string Name, string? Term, bool Locked);
+public sealed record AgreementTermValueInfo(string Key, string Name, string? Term, bool Locked)
+{
+    /// <summary>
+    /// The presets its possible excludes (case as written, each once): from the entries at the top level of possible, a
+    /// "NOT = { agreement_preset = P }" holding only that entry, alone or inside a custom_tooltip (the game's "Not allowed for … preset."), and
+    /// a "NOR = { agreement_preset = P … }" holding only such entries. Other shapes are ignored. Empty without them.
+    /// </summary>
+    public IReadOnlyList<string> NotAllowedFor { get; init; } = [];
+}
 
 /// <summary>A discrete term of a preset's term_data and the value it starts at.</summary>
 public sealed record PresetTerm(string Key, string Value);

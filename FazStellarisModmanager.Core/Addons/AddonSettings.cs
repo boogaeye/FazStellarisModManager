@@ -235,8 +235,10 @@ public sealed record GroupRange(string Group, double Min, double Max, double Def
 /// group the type may use (groups without one aren't allowed; it is the range of level I, and of every level when <see cref="Levels"/> is
 /// null); <see cref="RequirementsFrom"/> is the preset whose potential is copied ("" means anyone may offer it). The bonuses are always on
 /// while an agreement of the type runs: <see cref="SubjectBonuses"/> for the subject, <see cref="OverlordBonuses"/> for the overlord.
-/// <see cref="Levels"/> null means the type is not a specialist. Compares by value, including the terms, ranges and bonuses (an empty map or
-/// list equals null).
+/// <see cref="Levels"/> null means the type is not a specialist. <see cref="Blocked"/> holds the term values agreements of the type can't use
+/// (see <see cref="VassalValidator.IsBlockable"/>); <see cref="FullDiplomaticWeight"/> leaves out the game's −50% diplomatic weight for subjects
+/// (the type is excluded from <see cref="VassalValidator.DiplomaticWeightValue"/>). Compares by value, including the terms, ranges, bonuses and
+/// blocked values (in order; an empty map or list equals null).
 /// </summary>
 public sealed record SubjectType(
     string Key, string Name, string Description, string Flavor, string Icon,
@@ -249,14 +251,17 @@ public sealed record SubjectType(
     int OverlordWeight = 50, int SubjectWeight = 50,
     IReadOnlyList<Bonus>? SubjectBonuses = null,
     IReadOnlyList<Bonus>? OverlordBonuses = null,
-    SubjectLevels? Levels = null)
+    SubjectLevels? Levels = null,
+    IReadOnlyList<string>? Blocked = null,
+    bool FullDiplomaticWeight = false)
 {
     public bool Equals(SubjectType? other) =>
         other is not null && Key == other.Key && Name == other.Name && Description == other.Description && Flavor == other.Flavor
         && Icon == other.Icon && CopiedFrom == other.CopiedFrom && Items.Same(Terms, other.Terms) && Items.Same(Contribution, other.Contribution)
         && RequirementsFrom == other.RequirementsFrom && PlayersCanPick == other.PlayersCanPick && AiProposes == other.AiProposes
         && OverlordWeight == other.OverlordWeight && SubjectWeight == other.SubjectWeight
-        && Items.Same(SubjectBonuses, other.SubjectBonuses) && Items.Same(OverlordBonuses, other.OverlordBonuses) && Equals(Levels, other.Levels);
+        && Items.Same(SubjectBonuses, other.SubjectBonuses) && Items.Same(OverlordBonuses, other.OverlordBonuses) && Equals(Levels, other.Levels)
+        && Items.Same(Blocked, other.Blocked) && FullDiplomaticWeight == other.FullDiplomaticWeight;
 
     public override int GetHashCode()
     {
@@ -277,6 +282,8 @@ public sealed record SubjectType(
         hash.Add(SubjectBonuses?.Count ?? 0);
         hash.Add(OverlordBonuses?.Count ?? 0);
         hash.Add(Levels);
+        hash.Add(Blocked?.Count ?? 0);
+        hash.Add(FullDiplomaticWeight);
         return hash.ToHashCode();
     }
 }
@@ -305,19 +312,23 @@ public sealed record SubjectLevels(string Icon, string LikedEthic = "", string D
 /// One level of a specialist type. <see cref="Years"/> is the years at 100 loyalty to reach it from the previous level (ignored for level I);
 /// <see cref="Subject"/> and <see cref="Overlord"/> are the bonuses it gives (<see cref="Bonus.Once"/> is ignored); <see cref="Contribution"/>
 /// (levels II and III only; <see cref="GroupRange.Default"/> is ignored) holds the ranges that differ from the previous level, null for the
-/// same as the previous level. Compares by value, including the lists (an empty list equals null).
+/// same as the previous level. <see cref="SubjectPerk"/> and <see cref="OverlordPerk"/> name the perks of its bonuses (blank: the generated name,
+/// see <see cref="VassalValidator.PerkName"/>). Compares by value, including the lists (an empty list equals null).
 /// </summary>
 public sealed record SubjectLevel(
     double Years = 0,
     IReadOnlyList<Bonus>? Subject = null,
     IReadOnlyList<Bonus>? Overlord = null,
-    IReadOnlyList<GroupRange>? Contribution = null)
+    IReadOnlyList<GroupRange>? Contribution = null,
+    string SubjectPerk = "",
+    string OverlordPerk = "")
 {
     public bool Equals(SubjectLevel? other) =>
         other is not null && Years.Equals(other.Years) && Items.Same(Subject, other.Subject) && Items.Same(Overlord, other.Overlord)
-        && Items.Same(Contribution, other.Contribution);
+        && Items.Same(Contribution, other.Contribution) && SubjectPerk == other.SubjectPerk && OverlordPerk == other.OverlordPerk;
 
-    public override int GetHashCode() => HashCode.Combine(Years, Subject?.Count ?? 0, Overlord?.Count ?? 0, Contribution?.Count ?? 0);
+    public override int GetHashCode() =>
+        HashCode.Combine(Years, Subject?.Count ?? 0, Overlord?.Count ?? 0, Contribution?.Count ?? 0, SubjectPerk, OverlordPerk);
 }
 
 /// <summary>

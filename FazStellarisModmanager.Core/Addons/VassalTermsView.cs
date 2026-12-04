@@ -283,11 +283,14 @@ public static class VassalTermsView
     public static string? TermValue(SubjectType type, string term) =>
         (type.Terms ?? new Dictionary<string, string>()).FirstOrDefault(kv => SameKey(kv.Key, term)).Value;
 
-    /// <summary>The terms a custom type sets: visible discrete terms of the game (not Contribution), each with its values not locked to a preset.</summary>
+    /// <summary>
+    /// The terms a custom type sets: visible discrete terms of the game (not Contribution), each with its values not locked to a preset (the
+    /// values it can block, see <see cref="VassalValidator.IsBlockable"/>).
+    /// </summary>
     public static IReadOnlyList<TermChoice> TermChoices(VassalCatalog catalog) =>
         catalog.Terms
             .Where(t => !t.Hidden && !t.IsResource)
-            .Select(t => new TermChoice(t, t.Values.Where(v => !v.Locked).ToList()))
+            .Select(t => new TermChoice(t, t.Values.Where(v => VassalValidator.IsBlockable(catalog, v.Key)).ToList()))
             .ToList();
 
     // ---- Contribution ranges ----

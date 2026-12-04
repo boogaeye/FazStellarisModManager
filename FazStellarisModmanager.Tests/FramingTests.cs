@@ -143,7 +143,7 @@ public class FramingTests
     }
 
     [Fact]
-    public async Task Round_trips_subject_type_bonuses_and_levels_and_the_level_ranges_of_a_game_specialist()
+    public async Task Round_trips_subject_type_bonuses_levels_blocked_values_switch_and_perk_names_and_the_level_ranges_of_a_game_specialist()
     {
         var snap = new MachineSnapshot("PC", "v4.6", "C:/game", DateTime.UtcNow, new ModSnapshot("base", "Stellaris", "", null, null, null, "", 0, []), [], []);
         var list = new ModList("L", [], []);
@@ -157,10 +157,13 @@ public class FramingTests
                     OverlordBonuses: [new Bonus("country_minerals_produces_mult", 0.03), new Bonus("starbase_upgrade_cost_mult", -0.1, Once: true)],
                     Levels: new SubjectLevels("prospectorium", "ethic_materialist", "ethic_spiritualist",
                     [
-                        new SubjectLevel(Subject: [new Bonus("country_minerals_produces_mult", 0.1)], Overlord: [new Bonus("country_minerals_produces_mult", 0.02)]),
+                        new SubjectLevel(Subject: [new Bonus("country_minerals_produces_mult", 0.1)], Overlord: [new Bonus("country_minerals_produces_mult", 0.02)],
+                            SubjectPerk: "Deep Shafts", OverlordPerk: "Ore Tithe"),
                         new SubjectLevel(10, Contribution: [new GroupRange("resource_subsidies_basic", 0.3, 0.75)]),
                         new SubjectLevel(30.5, [new Bonus("country_alloys_produces_mult", 0.05)]),
-                    ])),
+                    ]),
+                    Blocked: ["joins_subject_wars_none", "subject_can_be_integrated"],
+                    FullDiplomaticWeight: true),
             ],
             BaseTypeEdits:
             [
@@ -183,6 +186,9 @@ public class FramingTests
         Assert.Equal("ethic_spiritualist", type.Levels!.DislikedEthic);
         Assert.Equal(30.5, type.Levels.Steps![2].Years);
         Assert.Equal(0.75, type.Levels.Steps[1].Contribution![0].Max);
+        Assert.Equal(("Deep Shafts", "Ore Tithe"), (type.Levels.Steps[0].SubjectPerk, type.Levels.Steps[0].OverlordPerk));
+        Assert.Equal(["joins_subject_wars_none", "subject_can_be_integrated"], type.Blocked!);
+        Assert.True(type.FullDiplomaticWeight);
         Assert.Equal(3, vassal.BaseTypeEdits![0].Levels![1].Level);
         Assert.Equal(-0.45, vassal.BaseTypeEdits[0].Levels![0].Contribution[0].Max);
     }
