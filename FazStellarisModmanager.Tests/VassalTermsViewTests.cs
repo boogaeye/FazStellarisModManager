@@ -495,6 +495,379 @@ public class VassalTermsViewTests
         Assert.Equal("1 change", VassalTermsView.Summary(new VassalTermsSettings(BaseGroupEdits: [new GroupEdit(Basic)])));
     }
 
+    // ---- Bonuses and levels ----
+
+    // The synthetic game with specialists: preset_bulwark (three levels) and preset_scholarium (two), and the groups or_tiers (the game's range
+    // at level I is -75% … +75%, at II +30% … +75%, at III +10% … +75%) and tiers (Bulwark starts at -30%).
+    static readonly VassalCatalog Specialists = BuildSpecialists();
+
+    const string OrTiers = "resource_subsidies_or_tiers";
+    const string Tiers = "resource_subsidies_tiers";
+
+    static VassalCatalog BuildSpecialists()
+    {
+        using var f = VassalFixture.GameWithSpecialists();
+        return f.VassalCatalog(VassalFixture.Names());
+    }
+
+    static SubjectType Specialist() => VassalTermsView.SetLevels(Mining(), true);
+
+    static VassalGroupRef GroupOf(SubjectType type, VassalTermsSettings settings, string group) =>
+        VassalTermsView.CustomRows(type, settings, Game).Single(r => r.Group.Key == group).Group;
+
+    static ContributionRow BulwarkRow(VassalTermsSettings settings, string group) =>
+        VassalTermsView.BuiltInRows(Specialists.FindPreset("preset_bulwark")!, settings, Specialists).Single(r => r.Group.Key == group);
+
+    static IReadOnlyList<LevelCell> BulwarkCells(VassalTermsSettings settings, string group) =>
+        VassalTermsView.BuiltInLevelCells(Specialists.FindPreset("preset_bulwark")!, BulwarkRow(settings, group), settings, Specialists);
+
+    [Fact]
+    public void Turning_levels_on_gives_the_games_three_levels_and_off_takes_them_away()
+    {
+        var on = Specialist();
+
+        Assert.Equal(new SubjectLevels("bulwark", Steps: [new SubjectLevel(), new SubjectLevel(10), new SubjectLevel(30)]), on.Levels);
+        Assert.Same(on, VassalTermsView.SetLevels(on, true));
+        Assert.Null(VassalTermsView.SetLevels(on, false).Levels);
+        Assert.Equal(3, VassalTermsView.LevelCount(on));
+        Assert.Equal(0, VassalTermsView.LevelCount(Mining()));
+        var leveled = VassalTermsView.SetLevels(Mining() with { Contribution = [new GroupRange(Basic, 0.3, 0.75, 0.3)] }, true);
+        Assert.DoesNotContain(VassalValidator.Validate(leveled, new VassalTermsSettings(Types: [leveled]), Specialists, TechAddonCatalog.Empty),
+            i => i.Level == TechIssueLevel.Error);
+    }
+
+    [Fact]
+    public void Turning_levels_off_loses_data_only_when_a_level_has_bonuses_or_ranges_of_its_own()
+    {
+        var on = Specialist();
+
+        Assert.False(VassalTermsView.HasLevelData(on));
+        Assert.False(VassalTermsView.HasLevelData(Mining()));
+        Assert.False(VassalTermsView.HasLevelData(VassalTermsView.EditLevels(on, l => l with { Icon = "scholarium", LikedEthic = "ethic_materialist" })));
+        Assert.False(VassalTermsView.HasLevelData(VassalTermsView.EditStep(on, 2, s => s with { Years = 50 })));
+        Assert.True(VassalTermsView.HasLevelData(VassalTermsView.EditBonuses(on, 1, overlord: false, b => VassalTermsView.AddBonus(b, "pop_happiness"))));
+        Assert.True(VassalTermsView.HasLevelData(VassalTermsView.EditBonuses(on, 3, overlord: true, b => VassalTermsView.AddBonus(b, "pop_happiness"))));
+        Assert.True(VassalTermsView.HasLevelData(VassalTermsView.EditStep(on, 3, s => s with { Contribution = [new GroupRange(Basic, 0.3, 0.6)] })));
+    }
+
+    [Fact]
+    public void The_number_of_levels_adds_levels_with_the_games_years_and_drops_the_last_ones()
+    {
+        var withBonus = VassalTermsView.EditBonuses(Specialist(), 1, overlord: false, b => VassalTermsView.AddBonus(b, "pop_happiness"));
+
+        var one = VassalTermsView.SetLevelCount(withBonus, 1);
+        Assert.Equal([0.0], one.Levels!.Steps!.Select(s => s.Years));
+        Assert.Equal(withBonus.Levels!.Steps![0], one.Levels.Steps![0]);
+        Assert.Equal([0.0, 10.0], VassalTermsView.SetLevelCount(one, 2).Levels!.Steps!.Select(s => s.Years));
+        Assert.Equal([0.0, 10.0, 30.0], VassalTermsView.SetLevelCount(one, 9).Levels!.Steps!.Select(s => s.Years));
+        Assert.Equal(1, VassalTermsView.LevelCount(VassalTermsView.SetLevelCount(withBonus, 0)));
+        var plain = Mining();
+        Assert.Same(plain, VassalTermsView.SetLevelCount(plain, 2));
+        Assert.Equal((0.0, 10.0, 30.0), (VassalTermsView.DefaultYears(1), VassalTermsView.DefaultYears(2), VassalTermsView.DefaultYears(3)));
+    }
+
+    [Fact]
+    public void Bonus_lists_are_edited_by_level_and_side_and_an_empty_list_is_null()
+    {
+        var t = Specialist();
+
+        t = VassalTermsView.EditBonuses(t, 0, overlord: true, b => VassalTermsView.AddBonus(b, "country_minerals_produces_mult"));
+        Assert.Equal([new Bonus("country_minerals_produces_mult", 0.1)], t.OverlordBonuses);
+        t = VassalTermsView.EditBonuses(t, 0, overlord: true, b => VassalTermsView.SetBonus(b, 0, x => x with { Once = true }));
+        Assert.True(t.OverlordBonuses![0].Once);
+        t = VassalTermsView.EditBonuses(t, 0, overlord: false, b => VassalTermsView.AddBonus(b, "naval_cap_add"));
+        Assert.Equal([new Bonus("naval_cap_add", 1)], t.SubjectBonuses);
+
+        t = VassalTermsView.EditBonuses(t, 2, overlord: false, b => VassalTermsView.AddBonus(b, "pop_happiness"));
+        Assert.Equal([new Bonus("pop_happiness", 1)], t.Levels!.Steps![1].Subject);
+        Assert.Equal(t.Levels.Steps[1].Subject, VassalTermsView.Bonuses(t, 2, overlord: false));
+        Assert.Empty(VassalTermsView.Bonuses(t, 3, overlord: true));
+        Assert.Empty(VassalTermsView.Bonuses(t, 4, overlord: true));
+        Assert.Same(t.OverlordBonuses, VassalTermsView.Bonuses(t, 0, overlord: true));
+
+        Assert.Equal(t.SubjectBonuses, VassalTermsView.SetBonus(t.SubjectBonuses!, 5, x => x with { Value = 9 }));
+        Assert.Equal(t.SubjectBonuses, VassalTermsView.RemoveBonus(t.SubjectBonuses!, -1));
+        t = VassalTermsView.EditBonuses(t, 0, overlord: true, b => VassalTermsView.RemoveBonus(b, 0));
+        Assert.Null(t.OverlordBonuses);
+        t = VassalTermsView.EditBonuses(t, 2, overlord: false, b => VassalTermsView.RemoveBonus(b, 0));
+        Assert.Null(t.Levels!.Steps![1].Subject);
+
+        var plain = Mining();
+        Assert.Same(plain, VassalTermsView.EditBonuses(plain, 1, overlord: false, b => VassalTermsView.AddBonus(b, "pop_happiness")));
+    }
+
+    [Fact]
+    public void Bonus_values_are_typed_in_percent_for_mult_modifiers()
+    {
+        Assert.Equal("10", VassalTermsView.BonusInput(new Bonus("country_minerals_produces_mult", 0.1)));
+        Assert.Equal("-2.5", VassalTermsView.BonusInput(new Bonus("diplo_weight_MULT", -0.025)));
+        Assert.Equal("2.5", VassalTermsView.BonusInput(new Bonus("naval_cap_add", 2.5)));
+        Assert.Equal("0", VassalTermsView.BonusInput(new Bonus("naval_cap_add", -0.00001)));
+        Assert.Equal(0.1, VassalTermsView.BonusFromInput("country_minerals_produces_mult", 10), 12);
+        Assert.Equal(3, VassalTermsView.BonusFromInput("naval_cap_add", 3));
+        Assert.Equal(0.1, VassalTermsView.NewBonusValue("country_minerals_produces_mult"));
+        Assert.Equal(1, VassalTermsView.NewBonusValue("naval_cap_add"));
+        Assert.True(VassalTermsView.IsPercent("ship_speed_mult"));
+        Assert.False(VassalTermsView.IsPercent("pop_happiness"));
+    }
+
+    [Fact]
+    public void A_custom_types_level_cells_take_the_previous_level_until_they_have_their_own()
+    {
+        var type = VassalTermsView.EditStep(Specialist(), 2, s => s with { Contribution = [new GroupRange(Basic, 0.3, 0.6)] });
+        var settings = new VassalTermsSettings(Types: [type], Groups: [RareGroup()]);
+        var rows = VassalTermsView.CustomRows(type, settings, Game);
+
+        var basic = VassalTermsView.CustomLevelCells(type, rows[0]);
+        Assert.Equal([1, 2, 3], basic.Select(c => c.Level));
+        AssertRange(basic[0].Range, Basic, 0.3, 0.75, 0.3);
+        AssertRange(basic[1].Range, Basic, 0.3, 0.6, 0.3);
+        AssertRange(basic[2].Range, Basic, 0.3, 0.6, 0.3);
+        Assert.Equal([true, true, false], basic.Select(c => c.Explicit));
+        Assert.Equal(SubjectRanges.At(type.Contribution, type.Levels!.Steps, Basic, 3), basic[2].Range);
+        Assert.All(basic, c => Assert.Null(c.Game));
+
+        // Advanced isn't allowed (0 to 0) at every level; Rare has level I's range at every level.
+        Assert.All(VassalTermsView.CustomLevelCells(type, rows[1]), c => Assert.True(VassalTermsView.IsNotAllowed(c.Range)));
+        Assert.All(VassalTermsView.CustomLevelCells(type, rows[4]), c => AssertRange(c.Range, Rare, 0, 0.5, 0.25));
+        // Without levels, only level I.
+        Assert.Single(VassalTermsView.CustomLevelCells(Mining(), VassalTermsView.CustomRows(Mining(), settings, Game)[0]));
+    }
+
+    [Fact]
+    public void Editing_a_level_cell_makes_it_explicit_and_resetting_it_takes_the_previous_level_again()
+    {
+        var settings = new VassalTermsSettings(Groups: [RareGroup()]);
+        var type = Specialist();
+        var basic = GroupOf(type, settings, Basic);
+
+        var t = VassalTermsView.EditLevelRange(type, basic, 3, r => VassalTermsView.WithMin(r, 0.45));
+        AssertRange(Assert.Single(t.Levels!.Steps![2].Contribution!), Basic, 0.45, 0.75, 0); // levels don't keep a starting value
+        Assert.Null(t.Levels.Steps[1].Contribution);
+        Assert.Equal(type.Contribution, t.Contribution);
+
+        t = VassalTermsView.EditLevelRange(t, basic, 2, r => VassalTermsView.WithMax(r, 0.6));
+        AssertRange(Assert.Single(t.Levels!.Steps![1].Contribution!), Basic, 0.3, 0.6, 0);
+        AssertRange(Assert.Single(t.Levels.Steps[2].Contribution!), Basic, 0.45, 0.75, 0);
+
+        var reset = VassalTermsView.ResetLevelRange(t, Basic, 3);
+        Assert.Null(reset.Levels!.Steps![2].Contribution);
+        AssertRange(VassalTermsView.CustomLevelCells(reset, VassalTermsView.CustomRows(reset, settings, Game)[0])[2].Range, Basic, 0.3, 0.6, 0.3);
+        Assert.Same(t, VassalTermsView.ResetLevelRange(t, Basic, 1));
+
+        // Level I is edited as before; a level the type hasn't changes nothing.
+        Assert.Equal(VassalTermsView.EditRange(type, basic, r => VassalTermsView.WithMax(r, 0.5)), VassalTermsView.EditLevelRange(type, basic, 1, r => VassalTermsView.WithMax(r, 0.5)));
+        var two = VassalTermsView.SetLevelCount(type, 2);
+        Assert.Same(two, VassalTermsView.EditLevelRange(two, basic, 3, r => VassalTermsView.WithMax(r, 0.5)));
+    }
+
+    [Fact]
+    public void Editing_a_later_level_of_a_custom_group_without_an_entry_gives_level_I_the_range_it_has()
+    {
+        var settings = new VassalTermsSettings(Groups: [RareGroup()]);
+        var type = Specialist() with { Contribution = [new GroupRange(Basic, 0.3, 0.75, 0.3)] };
+        var rare = GroupOf(type, settings, Rare);
+
+        var t = VassalTermsView.EditLevelRange(type, rare, 2, r => VassalTermsView.WithMax(r, 0.1));
+
+        AssertRange(VassalTermsView.Entry(t.Contribution, Rare)!, Rare, 0, 0.25, 0);
+        AssertRange(Assert.Single(t.Levels!.Steps![1].Contribution!), Rare, 0, 0.1, 0);
+        Assert.DoesNotContain(VassalValidator.Validate(t, settings with { Types = [t] }, Specialists, TechAddonCatalog.Empty), i => i.Level == TechIssueLevel.Error);
+    }
+
+    [Fact]
+    public void Not_allowing_a_group_also_takes_away_its_level_ranges()
+    {
+        var settings = new VassalTermsSettings();
+        var type = Specialist();
+        var basic = GroupOf(type, settings, Basic);
+        var t = VassalTermsView.EditLevelRange(type, basic, 2, r => VassalTermsView.WithMax(r, 0.6));
+
+        var off = VassalTermsView.SetAllowed(t, basic, false);
+
+        Assert.Null(VassalTermsView.Entry(off.Contribution, Basic));
+        Assert.Null(off.Levels!.Steps![1].Contribution);
+    }
+
+    [Fact]
+    public void Renaming_or_removing_a_group_updates_the_level_ranges_that_name_it()
+    {
+        var type = Mining() with { Levels = new SubjectLevels("bulwark", Steps: [new SubjectLevel(), new SubjectLevel(10, Contribution: [new GroupRange(Rare, 0, 0.1)])]) };
+        var s = With(new VassalTermsSettings(Types: [type], Groups: [RareGroup()],
+            BaseTypeEdits:
+            [
+                new TypeEdit("preset_bulwark", [], [new LevelRanges(2, [new GroupRange(Rare, 0, 0.2), new GroupRange(Basic, -0.5, 0.5)])]),
+                new TypeEdit("preset_scholarium", [], [new LevelRanges(2, [new GroupRange(Rare, 0, 0.2)])]),
+            ]));
+
+        s = VassalTermsView.RenameGroup(s, 0, "Exotic", Specialists);
+        const string exotic = "resource_subsidies_faz_exotic";
+        Assert.Equal(exotic, s.VassalTerms!.Types![0].Levels!.Steps![1].Contribution![0].Group);
+        Assert.Equal([exotic, Basic], s.VassalTerms.BaseTypeEdits![0].Levels![0].Contribution.Select(r => r.Group));
+        Assert.Equal(exotic, s.VassalTerms.BaseTypeEdits![1].Levels![0].Contribution[0].Group);
+
+        s = VassalTermsView.RemoveGroup(s, 0, Specialists);
+        Assert.Null(s.VassalTerms!.Types![0].Levels!.Steps![1].Contribution);
+        var edit = Assert.Single(s.VassalTerms.BaseTypeEdits!); // Scholarium's change had nothing else
+        Assert.Equal("preset_bulwark", edit.Type);
+        Assert.Equal([Basic], Assert.Single(edit.Levels!).Contribution.Select(r => r.Group));
+    }
+
+    [Fact]
+    public void Built_in_specialists_have_a_column_per_level_with_the_games_ranges()
+    {
+        Assert.Equal(3, VassalTermsView.SpecialistLevels(Specialists.FindPreset("preset_bulwark")!, Specialists));
+        Assert.Equal(2, VassalTermsView.SpecialistLevels(Specialists.FindPreset("preset_scholarium")!, Specialists));
+        Assert.Equal(0, VassalTermsView.SpecialistLevels(Specialists.FindPreset("preset_vassal")!, Specialists));
+        Assert.Equal(0, VassalTermsView.SpecialistLevels(Specialists.FindPreset("preset_guard")!, Specialists)); // its specialist type isn't in the files
+
+        var cells = BulwarkCells(new VassalTermsSettings(), OrTiers);
+        Assert.Equal([1, 2, 3], cells.Select(c => c.Level));
+        AssertRange(cells[0].Range, OrTiers, -0.75, 0.75, 0);
+        AssertRange(cells[1].Range, OrTiers, 0.3, 0.75, 0);
+        AssertRange(cells[2].Range, OrTiers, 0.1, 0.75, 0);
+        Assert.All(cells, c => Assert.Equal(c.Range, c.Game));
+        Assert.All(cells, c => Assert.False(c.Explicit || c.Changed));
+        // The starting value is level I's at every level.
+        Assert.All(BulwarkCells(new VassalTermsSettings(), Tiers), c => Assert.Equal(-0.3, c.Range.Default, 6));
+    }
+
+    [Fact]
+    public void A_change_without_levels_applies_its_range_at_every_level_and_one_with_levels_keeps_the_games_where_it_has_none()
+    {
+        var old = new VassalTermsSettings(BaseTypeEdits: [new TypeEdit("preset_bulwark", [new GroupRange(OrTiers, -0.5, 0.5)])]);
+        Assert.All(BulwarkCells(old, OrTiers), c => AssertRange(c.Range, OrTiers, -0.5, 0.5, 0));
+        Assert.Equal([true, true, true], BulwarkCells(old, OrTiers).Select(c => c.Changed));
+
+        var edit = new TypeEdit("preset_bulwark", [new GroupRange(OrTiers, -0.5, 0.5)], [new LevelRanges(3, [new GroupRange(OrTiers, 0.2, 0.4)])]);
+        var cells = BulwarkCells(new VassalTermsSettings(BaseTypeEdits: [edit]), OrTiers);
+        AssertRange(cells[1].Range, OrTiers, 0.3, 0.75, 0);
+        AssertRange(cells[2].Range, OrTiers, 0.2, 0.4, 0);
+        Assert.Equal([true, false, true], cells.Select(c => c.Explicit));
+        var game = Specialists.FindGroup(OrTiers)!;
+        foreach (var c in cells)
+        {
+            var at = SubjectRanges.AtEdit(edit.Contribution, edit.Levels, game, "preset_bulwark", c.Level);
+            Assert.Equal((at.Min, at.Max), (c.Range.Min, c.Range.Max));
+        }
+    }
+
+    [Fact]
+    public void Editing_a_built_in_specialists_level_stores_every_level_of_every_group_and_the_games_ranges_again_drop_the_change()
+    {
+        var s = With(new VassalTermsSettings());
+
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", OrTiers, 2, r => VassalTermsView.WithMax(r, 0.6));
+
+        var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
+        string[] shown = [Basic, Advanced, Strategic, OrTiers, Tiers]; // Unity is only for preset_purger
+        Assert.Equal(shown, edit.Contribution.Select(r => r.Group));
+        Assert.Equal([2, 3], edit.Levels!.Select(l => l.Level));
+        Assert.All(edit.Levels!, l => Assert.Equal(shown, l.Contribution.Select(r => r.Group)));
+        AssertRange(VassalTermsView.Entry(edit.Contribution, OrTiers)!, OrTiers, -0.75, 0.75, 0);
+        AssertRange(VassalTermsView.Entry(edit.Levels![0].Contribution, OrTiers)!, OrTiers, 0.3, 0.6, 0);
+        AssertRange(VassalTermsView.Entry(edit.Levels[1].Contribution, OrTiers)!, OrTiers, 0.1, 0.75, 0);
+        AssertRange(VassalTermsView.Entry(edit.Contribution, Tiers)!, Tiers, -0.3, -0.3, -0.3); // with the starting value
+        AssertRange(VassalTermsView.Entry(edit.Levels[0].Contribution, Tiers)!, Tiers, -0.45, -0.45, 0);
+        Assert.DoesNotContain(VassalValidator.Validate(edit, s.VassalTerms, Specialists, TechAddonCatalog.Empty), i => i.Level == TechIssueLevel.Error);
+        Assert.True(BulwarkCells(s.VassalTerms, OrTiers)[1].Changed);
+
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", OrTiers, 2, r => VassalTermsView.WithMax(r, 0.75));
+        Assert.Null(s.VassalTerms!.BaseTypeEdits);
+    }
+
+    [Fact]
+    public void Editing_level_I_of_a_built_in_specialist_also_stores_its_levels_and_keeps_what_an_old_change_did_at_every_level()
+    {
+        var s = With(new VassalTermsSettings(BaseTypeEdits: [new TypeEdit("preset_bulwark", [new GroupRange(OrTiers, -0.5, 0.5)])]));
+
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", Strategic, 1, r => VassalTermsView.WithDefault(r, 0.2));
+
+        var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
+        AssertRange(VassalTermsView.Entry(edit.Contribution, Strategic)!, Strategic, -0.75, 0.75, 0.2);
+        AssertRange(VassalTermsView.Entry(edit.Levels![0].Contribution, OrTiers)!, OrTiers, -0.5, 0.5, 0);
+        AssertRange(VassalTermsView.Entry(edit.Levels[1].Contribution, OrTiers)!, OrTiers, -0.5, 0.5, 0);
+    }
+
+    [Fact]
+    public void Resetting_a_built_in_specialists_row_returns_every_level_to_the_game_and_the_last_one_drops_the_change()
+    {
+        var s = With(new VassalTermsSettings());
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", OrTiers, 2, r => VassalTermsView.WithMax(r, 0.6));
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", Strategic, 3, r => VassalTermsView.WithMin(r, 0));
+
+        s = VassalTermsView.ResetTypeLevels(s, Specialists, "preset_bulwark", OrTiers);
+        var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
+        AssertRange(VassalTermsView.Entry(edit.Levels![0].Contribution, OrTiers)!, OrTiers, 0.3, 0.75, 0);
+        AssertRange(VassalTermsView.Entry(edit.Levels[1].Contribution, Strategic)!, Strategic, 0, 0.75, 0);
+
+        s = VassalTermsView.ResetTypeLevels(s, Specialists, "preset_bulwark", Strategic);
+        Assert.Null(s.VassalTerms!.BaseTypeEdits);
+    }
+
+    [Fact]
+    public void Types_without_specialist_levels_edit_level_I_as_before()
+    {
+        var s = With(new VassalTermsSettings());
+
+        Assert.Equal(VassalTermsView.EditTypeRange(s, Game, "preset_tributary", Basic, r => VassalTermsView.WithMax(r, 0.6)),
+            VassalTermsView.EditTypeLevelRange(s, Game, "preset_tributary", Basic, 1, r => VassalTermsView.WithMax(r, 0.6)));
+        Assert.Same(s, VassalTermsView.EditTypeLevelRange(s, Game, "preset_tributary", Basic, 2, r => VassalTermsView.WithMax(r, 0.6)));
+        var edited = VassalTermsView.EditTypeRange(s, Game, "preset_tributary", Basic, r => VassalTermsView.WithMax(r, 0.6));
+        Assert.Null(VassalTermsView.ResetTypeLevels(edited, Game, "preset_tributary", Basic).VassalTerms!.BaseTypeEdits);
+    }
+
+    [Fact]
+    public void A_built_in_change_keeps_its_levels_when_its_last_level_I_range_goes()
+    {
+        var s = With(new VassalTermsSettings(BaseTypeEdits:
+            [new TypeEdit("preset_bulwark", [new GroupRange(Basic, -0.5, 0.5)], [new LevelRanges(2, [new GroupRange(Basic, -0.4, 0.4)])])]));
+
+        s = VassalTermsView.ResetTypeRange(s, "preset_bulwark", Basic);
+
+        var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
+        Assert.Empty(edit.Contribution);
+        Assert.Single(edit.Levels!);
+    }
+
+    [Fact]
+    public void Texts_of_bonuses_and_levels()
+    {
+        var settings = new VassalTermsSettings();
+        Assert.Equal("custom · specialist · 3 levels", VassalTermsView.CustomNote(Specialist(), settings, Game));
+        Assert.Equal("custom · specialist · 1 level", VassalTermsView.CustomNote(VassalTermsView.SetLevelCount(Specialist(), 1), settings, Game));
+        Assert.Equal("custom · 2 bonuses", VassalTermsView.CustomNote(Mining() with { SubjectBonuses = [new Bonus("a", 1)], OverlordBonuses = [new Bonus("b", 1)] }, settings, Game));
+        Assert.Equal("custom · 1 bonus", VassalTermsView.CustomNote(Mining() with { OverlordBonuses = [new Bonus("b", 1, Once: true)] }, settings, Game));
+        Assert.Equal("custom · from Tributary", VassalTermsView.CustomNote(Mining(), settings, Game));
+        Assert.Equal(2, VassalTermsView.BonusCount(Mining() with { SubjectBonuses = [new Bonus("a", 1), new Bonus("c", 1)] }));
+
+        Assert.Equal(["Level I", "Level II", "Level III"], new[] { 1, 2, 3 }.Select(VassalTermsView.LevelName));
+        Assert.Equal("years at 100 loyalty", VassalTermsView.YearsSuffix(2));
+        Assert.Equal("more years", VassalTermsView.YearsSuffix(3));
+    }
+
+    [Fact]
+    public void The_keys_a_custom_type_makes_come_from_its_key()
+    {
+        Assert.Equal("specialist_faz_mining_concession", VassalValidator.SpecialistKey("preset_faz_mining_concession"));
+        Assert.Equal("faz_conditions_mining_concession", VassalValidator.ConditionsKey("preset_faz_mining_concession"));
+        Assert.Equal("faz_mining_concession_2_overlord", VassalValidator.PerkKey("preset_faz_mining_concession", 2, overlord: true));
+        Assert.Equal("faz_mining_concession_1_subject", VassalValidator.PerkKey("preset_faz_mining_concession", 1, overlord: false));
+    }
+
+    [Fact]
+    public void The_generated_preview_lists_each_part_under_its_file()
+    {
+        var lf = ((char)10).ToString();
+        var text = new VassalTypeText("preset_x = { }" + lf, "faz_conditions_x = { }" + lf, "specialist_faz_x = { }" + lf, "", "faz_x_1_subject = { }" + lf);
+
+        Assert.Equal(string.Join(lf,
+            "# " + AddonBuilder.VassalPresetsPath, "preset_x = { }", "",
+            "# " + AddonBuilder.VassalGroupsPath, "faz_conditions_x = { }", "specialist_faz_x = { }", "",
+            "# " + AddonBuilder.VassalPerksPath, "faz_x_1_subject = { }", ""), VassalTermsView.GeneratedText(text));
+        Assert.Equal("# " + AddonBuilder.VassalPresetsPath + lf + "preset_x = { }" + lf, VassalTermsView.GeneratedText(new VassalTypeText("preset_x = { }" + lf, "", "", "", "")));
+    }
+
     [Fact]
     public void Percentages_ranges_and_bar_positions()
     {

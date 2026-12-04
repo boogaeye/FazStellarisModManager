@@ -839,22 +839,86 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .addons-page .in.chg { border-color: #d6a531; color: #f2c94c; }
 .addons-page .drop .ditem.close { justify-content: center; color: var(--muted); background: none; }
 .addons-page .drop .ditem.close:hover:not(:disabled) { color: var(--text); background: #203247; }
+.addons-page .sec h4.hrow { display: flex; align-items: center; gap: 8px; }
+.addons-page .hrow .hnote { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.addons-page .hrow .spacer { flex: 1; }
+.addons-page .cols2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.addons-page .colh { font-size: 11.5px; font-weight: 600; margin-bottom: 5px; }
+.addons-page .mlist { display: flex; flex-direction: column; gap: 5px; }
+.addons-page .mlist .mrow { grid-template-columns: minmax(0, 1fr) 78px 18px; gap: 6px; padding: 5px 7px; border-radius: 7px; margin: 0; font-size: 12px; cursor: default; }
+.addons-page .mlist .mrow.once { grid-template-columns: minmax(0, 1fr) 78px auto 18px; }
+.addons-page .mlist .mrow.edit { display: flex; }
+.addons-page .mlist .mrow.edit .in { flex: 1; }
+.addons-page .mlist .mrow.edit .vcell { flex: 0 0 78px; }
+.addons-page .mlist .drop { margin: 0; }
+.addons-page .mlist .mpick .bn { font-weight: 600; overflow-wrap: anywhere; }
+.addons-page .mlist .mpick .k { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
+.addons-page .vcell { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.addons-page .vcell .v { flex: 1; width: 100%; min-width: 0; background: #0b1016; border: 1px solid var(--border); border-radius: 5px; padding: 3px 6px; color: var(--text); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.addons-page .vcell .v.pos { color: #6fcf97; }
+.addons-page .vcell .v.neg { color: #ff9d97; }
+.addons-page .vcell .pct { font-size: 11px; color: var(--muted); }
+.addons-page .seg.oseg { display: inline-flex; gap: 0; padding: 0; border-radius: 6px; overflow: hidden; background: none; }
+.addons-page .seg.oseg button { flex: none; padding: 3px 7px; border-radius: 0; font-size: 10.5px; white-space: nowrap; }
+.addons-page .seg.oseg button.on { background: #203247; color: #fff; }
+.addons-page .addm { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px; border: 1px dashed var(--border); border-radius: 7px; background: none; color: var(--muted); font-size: 11.5px; text-align: left; }
+.addons-page .addm:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+.addons-page .ethic { display: flex; align-items: center; gap: 5px; padding-left: 8px; border: 1px solid var(--border); border-radius: 7px; background: #0b1016; }
+.addons-page .ethic img { width: 18px; height: 18px; flex: none; object-fit: contain; }
+.addons-page .ethic select { flex: 1; min-width: 0; border: 0; border-radius: 7px; background: #0b1016; color: var(--text); padding: 6px 7px 6px 0; font-size: 12px; }
+.addons-page .lcount { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.addons-page .lcount .in { width: auto; }
+.addons-page .lv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.addons-page .lcard { min-width: 0; border: 1px solid var(--border); border-radius: 9px; background: #141a22; padding: 8px; }
+.addons-page .lcard .lt { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.addons-page .lcard .lt b { font-size: 13px; }
+.addons-page .lcard .when { font-size: 10.5px; color: var(--muted); }
+.addons-page .lcard .when .in { width: 44px; padding: 2px 4px; text-align: center; }
+.addons-page .lcard .sub { font-size: 10.5px; color: var(--muted); margin: 6px 0 3px; text-transform: uppercase; letter-spacing: .05em; }
+.addons-page .lcard .subn { text-transform: none; letter-spacing: 0; }
+.addons-page .lcard .mlist .mrow { grid-template-columns: minmax(0, 1fr) 62px 14px; background: var(--panel); }
+.addons-page .lcard .mlist .mrow.edit .vcell { flex-basis: 62px; }
+.addons-page .crow3, .addons-page .lhead { display: grid; grid-template-columns: 170px repeat(var(--lv, 3), minmax(0, 1fr)); gap: 12px; }
+.addons-page .crow3 { align-items: center; padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px; background: #141a22; margin-bottom: 5px; }
+.addons-page .crow3.bad { border-color: var(--danger); }
+.addons-page .crow3 .cg { display: flex; gap: 7px; align-items: flex-start; min-width: 0; }
+.addons-page .crow3 .cg .sw { margin-top: 1px; }
+.addons-page .crow3 .cgt { min-width: 0; }
+.addons-page .crow3 .gn { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }
+.addons-page .crow3 .gi img, .addons-page .crow3 .gi .ph { width: 15px; height: 15px; margin-right: 1px; vertical-align: middle; object-fit: contain; }
+.addons-page .crow3 .drow { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 11px; color: var(--muted); }
+.addons-page .crow3 .drow input.num { width: 50px; }
+.addons-page .crow3.off .gn, .addons-page .crow3.off .gi, .addons-page .crow3.off .lcell { opacity: .55; }
+.addons-page .crow3.off .vbar input[type=range] { visibility: hidden; }
+.addons-page .lhead { padding: 0 8px 4px; font-size: 11px; color: var(--muted); }
+.addons-page .lhead b { color: var(--text); }
+.addons-page .lcell { min-width: 0; }
+.addons-page .lcell .vbar { min-width: 80px; }
+.addons-page .lcell.samec { opacity: .6; }
+.addons-page .lcell .nums2 { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.addons-page .lcell .nums2 .y { color: #f2c94c; }
+.addons-page .lnk { font-size: 9.5px; padding: 0 5px; border-radius: 4px; background: #2a2f37; color: var(--muted); }
 
 @media (max-width: 1100px) {
     .addons-page .set { grid-template-columns: minmax(0, 1fr); }
     .addons-page .tgrid { grid-template-columns: minmax(0, 1fr); }
     .addons-page .tprev { position: static; }
     .addons-page .crow { grid-template-columns: 140px minmax(0, 1fr) 150px; }
+    .addons-page .crow3, .addons-page .lhead { grid-template-columns: 140px repeat(var(--lv, 3), minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
     .addons-page .vg { grid-template-columns: minmax(0, 1fr); }
     .addons-page .vterms { grid-template-columns: minmax(0, 1fr); }
+    .addons-page .cols2, .addons-page .lv { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
     .addons-page .head { flex-wrap: wrap; }
     .addons-page .grid { grid-template-columns: minmax(0, 1fr); }
     .addons-page .crow { grid-template-columns: minmax(0, 1fr); }
     .addons-page .crow .nums { align-items: flex-start; text-align: left; }
+    .addons-page .crow3 { grid-template-columns: minmax(0, 1fr); }
+    .addons-page .lhead { display: none; }
+    .addons-page .lcell::before { content: attr(data-level); font-size: 10px; color: var(--muted); }
 }
 
 /* Preview of the Faz Addons files */

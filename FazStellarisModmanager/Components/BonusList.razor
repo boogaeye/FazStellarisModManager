@@ -1,0 +1,156 @@
+@* One list of a custom subject type's bonuses (modifiers) in the Vassal Terms editor: each with its name, key and value (typed in percent for
+   …_mult modifiers) and, for the overlord's bonuses that are always on, whether the overlord gets it from each subject or once. The modifier
+   search (ModifierPicker) changes a bonus's modifier or adds a bonus. Edits go to the editor (OnEdit) as changes of the list; read-only shows
+   the list with every input disabled. *@
+@{
+    var list = Bonuses ?? [];
+}
+<div class="mlist" @key="inputsVersion">
+    @for (var i = 0; i < list.Count; i++)
+    {
+        var index = i;
+        var b = list[i];
+        @if (!ReadOnly && pick == index)
+        {
+            <ModifierPicker @key="index" Catalog="Techs" OnPick="key => SetModifier(index, key)" OnClose="ClosePicker">
+                @Value(index, b)
+            </ModifierPicker>
+        }
+        else
+        {
+            <div class="mrow @(ShowOnce ? "once" : "")">
+                <button class="mpick" title="@(ReadOnly ? b.Modifier : "Change the modifier")" disabled="@ReadOnly" @onclick="() => OpenPicker(index)">
+                    <span class="bn">@TechnologiesView.ModifierName(b.Modifier, Techs)</span>
+                    <span class="k">@b.Modifier</span>
+                </button>
+                @Value(index, b)
+                @if (ShowOnce)
+                {
+                    <span class="seg oseg" role="radiogroup" aria-label="@($"{b.Modifier}: from each subject or once")">
+                        <button class="@(b.Once ? "" : "on")" role="radio" aria-checked="@(b.Once ? "false" : "true")" disabled="@ReadOnly"
+                                title="The overlord gets it from each subject of this type" @onclick="() => SetOnce(index, false)">each subject</button>
+                        <button class="@(b.Once ? "on" : "")" role="radio" aria-checked="@(b.Once ? "true" : "false")" disabled="@ReadOnly"
+                                title="The overlord gets it once, however many subjects of this type it has" @onclick="() => SetOnce(index, true)">once</button>
+                    </span>
+                }
+                @if (!ReadOnly)
+                {
+                    <button class="x" title="Remove this bonus" @onclick="() => Edit(l => VassalTermsView.RemoveBonus(l, index), now: true)">✕</button>
+                }
+                else
+                {
+                    <span></span>
+                }
+            </div>
+        }
+    }
+    @if (!ReadOnly)
+    {
+        @if (pick == New)
+        {
+            <ModifierPicker Catalog="Techs" OnPick="Add" OnClose="ClosePicker" />
+        }
+        else
+        {
+            <button class="addm" @onclick="() => OpenPicker(New)">
+                ＋ @(Short ? "Add" : "Add modifier")
+                @if (!Short)
+                {
+                    <span class="small">(search your game's modifier list)</span>
+                }
+            </button>
+        }
+    }
+    else if (list.Count == 0)
+    {
+        <div class="muted small">None</div>
+    }
+</div>
+
+@code {
+    /// <summary>A change of the list; <see cref="Now"/> saves at once, else after a pause in typing.</summary>
+    public sealed record ListEdit(Func<IReadOnlyList<Bonus>, IReadOnlyList<Bonus>> Change, bool Now);
+
+    const int None = -2;
+    const int New = -1;
+
+    [Parameter] public IReadOnlyList<Bonus>? Bonuses { get; set; }
+
+    /// <summary>The current game's modifiers, for their names and the search.</summary>
+    [Parameter, EditorRequired] public TechAddonCatalog Techs { get; set; } = TechAddonCatalog.Empty;
+
+    /// <summary>Each bonus has the "each subject / once" switch (the overlord's bonuses that are always on).</summary>
+    [Parameter] public bool ShowOnce { get; set; }
+
+    /// <summary>"＋ Add" without the hint, for the narrow level cards.</summary>
+    [Parameter] public bool Short { get; set; }
+
+    [Parameter] public bool ReadOnly { get; set; }
+
+    [Parameter] public EventCallback<ListEdit> OnEdit { get; set; }
+
+    // The modifier search: for the bonus at that index, New for a bonus to add, None when closed.
+    int pick = None;
+
+    // A value input held text that isn't a number: when it's left, the inputs are recreated with the values in force.
+    bool staleInput;
+    int inputsVersion;
+
+    RenderFragment Value(int index, Bonus b)
+    {
+        var shown = TechnologiesView.Effect(new TechModifier(b.Modifier, b.Value), Techs);
+        var sign = Math.Round(b.Value, 6) switch { > 0 => "pos", < 0 => "neg", _ => "" };
+        return @<span class="vcell" title="@shown.ToString()">
+            <input class="v @sign" type="number" step="any" value="@VassalTermsView.BonusInput(b)" aria-label="@($"{b.Modifier} value")" disabled="@ReadOnly"
+                   @oninput="e => SetValue(index, e)" @onchange="Commit" />
+            @if (VassalTermsView.IsPercent(b.Modifier))
+            {
+                <span class="pct">%</span>
+            }
+        </span>;
+    }
+
+    Task Edit(Func<IReadOnlyList<Bonus>, IReadOnlyList<Bonus>> change, bool now) =>
+        ReadOnly ? Task.CompletedTask : OnEdit.InvokeAsync(new ListEdit(change, now));
+
+    void OpenPicker(int index)
+    {
+        if (!ReadOnly) pick = index;
+    }
+
+    void ClosePicker() => pick = None;
+
+    Task Add(string modifier)
+    {
+        ClosePicker();
+        return Edit(l => VassalTermsView.AddBonus(l, modifier), now: true);
+    }
+
+    Task SetModifier(int index, string modifier)
+    {
+        ClosePicker();
+        return Edit(l => VassalTermsView.SetBonus(l, index, b => b with { Modifier = modifier }), now: true);
+    }
+
+    Task SetOnce(int index, bool once) => Edit(l => VassalTermsView.SetBonus(l, index, b => b with { Once = once }), now: true);
+
+    // A number is saved as typed (in percent for …_mult modifiers; validation reports values the game can't use); other text isn't saved.
+    Task SetValue(int index, ChangeEventArgs e)
+    {
+        if (!double.TryParse(e.Value?.ToString()?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var typed)
+            || !double.IsFinite(typed))
+        {
+            staleInput = true;
+            return Task.CompletedTask;
+        }
+        return Edit(l => VassalTermsView.SetBonus(l, index, b => b with { Value = VassalTermsView.BonusFromInput(b.Modifier, typed) }), now: false);
+    }
+
+    // A value input was left or Enter was pressed: if its text was rejected, show the value in force again.
+    void Commit()
+    {
+        if (!staleInput) return;
+        staleInput = false;
+        inputsVersion++;
+    }
+}
