@@ -591,7 +591,7 @@ public class AddonBuilderVassalTests
     public void VassalText_is_one_custom_types_or_groups_block()
     {
         Assert.Equal(MiningText, AddonBuilder.VassalText(Mining, Files));
-        Assert.Equal(RareText, AddonBuilder.VassalText(RareGroup, Example(), Files));
+        Assert.Equal(RareText, AddonBuilder.VassalText(RareGroup, Example(), Files, TechAddonCatalog.Empty));
         Assert.Contains("icon = " + Q + Q, AddonBuilder.VassalText(Mining with { Icon = "" }, Files)); // written even with errors
     }
 
@@ -617,14 +617,14 @@ public class AddonBuilderVassalTests
             		modifier = { set = 0 agreement_preset = preset_faz_outpost } # Faz Addons
             	}
             }
-            """) + Lf, AddonBuilder.VassalText(Files.FindGroup(Basic)!, Everything(), Files));
+            """) + Lf, AddonBuilder.VassalText(Files.FindGroup(Basic)!, Everything(), Files, TechAddonCatalog.Empty));
         Assert.StartsWith(MarketFixture.LfText("""
             resource_subsidies_strategic = {
             	…
             	subsidy_multiplier = 1.25
             	resource_min = {
-            """), AddonBuilder.VassalText(Files.FindGroup(Strategic)!, Everything(), Files));
-        Assert.Equal("resource_subsidies_basic = {" + Lf + Tab + "…" + Lf + "}" + Lf, AddonBuilder.VassalText(Files.FindGroup(Basic)!, new VassalTermsSettings(), Files));
+            """), AddonBuilder.VassalText(Files.FindGroup(Strategic)!, Everything(), Files, TechAddonCatalog.Empty));
+        Assert.Equal("resource_subsidies_basic = {" + Lf + Tab + "…" + Lf + "}" + Lf, AddonBuilder.VassalText(Files.FindGroup(Basic)!, new VassalTermsSettings(), Files, TechAddonCatalog.Empty));
     }
 
     // ---- The settings

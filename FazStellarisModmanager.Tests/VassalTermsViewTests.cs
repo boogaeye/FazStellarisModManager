@@ -113,7 +113,7 @@ public class VassalTermsViewTests
         Assert.False(t.AiProposes);
         Assert.Equal(90, t.OverlordWeight);
         Assert.Equal(VassalTermsView.DefaultWeight, t.SubjectWeight);
-        Assert.DoesNotContain(VassalValidator.Validate(t, new VassalTermsSettings(Types: [t]), Game), i => i.Level == TechIssueLevel.Error);
+        Assert.DoesNotContain(VassalValidator.Validate(t, new VassalTermsSettings(Types: [t]), Game, TechAddonCatalog.Empty), i => i.Level == TechIssueLevel.Error);
     }
 
     [Fact]

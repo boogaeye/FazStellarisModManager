@@ -465,7 +465,7 @@ else
                     "A resource group with errors (✖) isn't added to the game."))
                 <div class="sec">
                     <h4>Generated</h4>
-                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog)</pre>
+                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog, Techs)</pre>
                 </div>
             </div>
         }
@@ -509,7 +509,7 @@ else
                     "A change with errors (✖) isn't added to the game."))
                 <div class="sec">
                     <h4>Generated</h4>
-                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog)</pre>
+                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog, Techs)</pre>
                 </div>
             </div>
         }
@@ -528,6 +528,9 @@ else
 
     /// <summary>The current game's agreement terms, presets, resource groups and subject icons.</summary>
     [Parameter, EditorRequired] public VassalCatalog Catalog { get; set; } = VassalCatalog.Empty;
+
+    /// <summary>The current game's ethics and modifiers, which the levels and bonuses of subject types are checked against.</summary>
+    [Parameter] public TechAddonCatalog Techs { get; set; } = TechAddonCatalog.Empty;
 
     /// <summary>Resource names and icons (the Marketplace's catalog); keys are shown without it.</summary>
     [Parameter] public MarketCatalog? Market { get; set; }
@@ -561,7 +564,7 @@ else
     bool disposed;
 
     // The issues of every item, for the settings and catalog they were found for.
-    (VassalTermsSettings Settings, VassalCatalog Catalog, VassalCheck Check)? checkFor;
+    (VassalTermsSettings Settings, VassalCatalog Catalog, TechAddonCatalog Techs, VassalCheck Check)? checkFor;
 
     // Subject icons of the catalog they were loaded from (null while loading or missing); each loads once, off the UI thread.
     readonly Dictionary<string, string?> iconUris = new(StringComparer.OrdinalIgnoreCase);
@@ -613,9 +616,9 @@ else
 
     VassalCheck CheckOf(VassalTermsSettings settings, VassalCatalog catalog)
     {
-        if (checkFor is { } last && ReferenceEquals(last.Settings, settings) && ReferenceEquals(last.Catalog, catalog)) return last.Check;
-        var check = VassalValidator.Check(settings, catalog);
-        checkFor = (settings, catalog, check);
+        if (checkFor is { } last && ReferenceEquals(last.Settings, settings) && ReferenceEquals(last.Catalog, catalog) && ReferenceEquals(last.Techs, Techs)) return last.Check;
+        var check = VassalValidator.Check(settings, catalog, Techs);
+        checkFor = (settings, catalog, Techs, check);
         return check;
     }
 

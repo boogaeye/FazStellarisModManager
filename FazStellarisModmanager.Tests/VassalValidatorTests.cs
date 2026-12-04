@@ -41,16 +41,16 @@ public class VassalValidatorTests
 
     static IReadOnlyList<VassalIssue> Issues(VassalTermsSettings s, object item, VassalCatalog? catalog = null) => item switch
     {
-        SubjectType t => VassalValidator.Validate(t, s, catalog ?? Game),
-        ResourceGroup g => VassalValidator.Validate(g, s, catalog ?? Game),
-        TypeEdit e => VassalValidator.Validate(e, s, catalog ?? Game),
-        GroupEdit e => VassalValidator.Validate(e, s, catalog ?? Game),
+        SubjectType t => VassalValidator.Validate(t, s, catalog ?? Game, TechAddonCatalog.Empty),
+        ResourceGroup g => VassalValidator.Validate(g, s, catalog ?? Game, TechAddonCatalog.Empty),
+        TypeEdit e => VassalValidator.Validate(e, s, catalog ?? Game, TechAddonCatalog.Empty),
+        GroupEdit e => VassalValidator.Validate(e, s, catalog ?? Game, TechAddonCatalog.Empty),
         _ => throw new ArgumentException("Not a vassal settings item.", nameof(item)),
     };
 
     static bool Built(VassalTermsSettings s, object item, VassalCatalog catalog)
     {
-        var build = VassalValidator.Buildable(s, catalog);
+        var build = VassalValidator.Buildable(s, catalog, TechAddonCatalog.Empty);
         return item switch
         {
             SubjectType t => build.Types.Any(x => ReferenceEquals(x, t)),
@@ -99,7 +99,7 @@ public class VassalValidatorTests
         Assert.Empty(Issues(s, s.Groups![0]));
         Assert.Empty(Issues(s, s.BaseTypeEdits![0]));
         Assert.Empty(Issues(s, s.BaseGroupEdits![0]));
-        var build = VassalValidator.Buildable(s, Files);
+        var build = VassalValidator.Buildable(s, Files, TechAddonCatalog.Empty);
         Assert.Equal(s.Types, build.Types);
         Assert.Equal(s.Groups, build.Groups);
         Assert.Equal(s.BaseTypeEdits, build.TypeEdits);
@@ -476,13 +476,13 @@ public class VassalValidatorTests
         var badGroup = Group("resource_subsidies_faz_bad") with { Resources = ["influence"] };
 
         var build = VassalValidator.Buildable(Settings([first, broken, third], [badGroup, emptyGroup, Group()], [TypeChange("preset_dreams"), TypeChange()],
-            [GroupChange(), new GroupEdit(Basic, ["minerals", "alloys"])]), Files);
+            [GroupChange(), new GroupEdit(Basic, ["minerals", "alloys"])]), Files, TechAddonCatalog.Empty);
 
         Assert.Equal([first, third], build.Types);
         Assert.Equal([emptyGroup, Group()], build.Groups);
         Assert.Equal([TypeChange()], build.TypeEdits);
         Assert.Equal([GroupChange()], build.GroupEdits);
-        Assert.True(VassalValidator.Buildable(new VassalTermsSettings(), Files).IsEmpty);
+        Assert.True(VassalValidator.Buildable(new VassalTermsSettings(), Files, TechAddonCatalog.Empty).IsEmpty);
         Assert.False(build.IsEmpty);
     }
 
@@ -495,16 +495,16 @@ public class VassalValidatorTests
             [TypeChange(), TypeChange("preset_guard")],
             [GroupChange(), new GroupEdit(Basic, ["minerals"])]);
 
-        var withNames = VassalValidator.Buildable(s, Game);
-        var withoutNames = VassalValidator.Buildable(s, Files);
+        var withNames = VassalValidator.Buildable(s, Game, TechAddonCatalog.Empty);
+        var withoutNames = VassalValidator.Buildable(s, Files, TechAddonCatalog.Empty);
 
         Assert.Equal(["preset_faz_mining"], withNames.Types.Select(t => t.Key));
         Assert.Equal(withNames.Types, withoutNames.Types);
         Assert.Equal(withNames.Groups, withoutNames.Groups);
         Assert.Equal(withNames.TypeEdits, withoutNames.TypeEdits);
         Assert.Equal(withNames.GroupEdits, withoutNames.GroupEdits);
-        Assert.Equal(VassalValidator.Check(s, Game).Types.Select(i => i.Count(x => x.Level == TechIssueLevel.Error)),
-            VassalValidator.Check(s, Files).Types.Select(i => i.Count(x => x.Level == TechIssueLevel.Error)));
+        Assert.Equal(VassalValidator.Check(s, Game, TechAddonCatalog.Empty).Types.Select(i => i.Count(x => x.Level == TechIssueLevel.Error)),
+            VassalValidator.Check(s, Files, TechAddonCatalog.Empty).Types.Select(i => i.Count(x => x.Level == TechIssueLevel.Error)));
     }
 
     [Fact]
@@ -512,7 +512,7 @@ public class VassalValidatorTests
     {
         var s = Settings([Type(), Type("faz")], [Group() with { Resources = [] }], [TypeChange("preset_dreams")], [GroupChange()]);
 
-        var check = VassalValidator.Check(s, Game);
+        var check = VassalValidator.Check(s, Game, TechAddonCatalog.Empty);
 
         Assert.Equal([0, 1], check.Types.Select(i => i.Count));
         Assert.Equal("Resources", Assert.Single(check.Groups[0]).Field);
@@ -525,8 +525,8 @@ public class VassalValidatorTests
     {
         var edited = Type() with { Name = "Edited" };
 
-        Assert.Contains(VassalValidator.Validate(edited, Valid(), Game), i => i.Field == "Key" && i.Level == TechIssueLevel.Error);
-        Assert.Empty(VassalValidator.Validate(edited, Valid() with { Types = [Type("preset_faz_other")] }, Game));
-        Assert.Empty(VassalValidator.Validate(Group() with { Name = "Edited" }, Settings(types: [Type()]), Game));
+        Assert.Contains(VassalValidator.Validate(edited, Valid(), Game, TechAddonCatalog.Empty), i => i.Field == "Key" && i.Level == TechIssueLevel.Error);
+        Assert.Empty(VassalValidator.Validate(edited, Valid() with { Types = [Type("preset_faz_other")] }, Game, TechAddonCatalog.Empty));
+        Assert.Empty(VassalValidator.Validate(Group() with { Name = "Edited" }, Settings(types: [Type()]), Game, TechAddonCatalog.Empty));
     }
 }

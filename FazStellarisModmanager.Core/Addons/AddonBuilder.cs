@@ -71,7 +71,7 @@ public static class AddonBuilder
             files.Add((TechLocalisationPath, [.. Bom, .. Encoding.UTF8.GetBytes(LocalisationHeader + Lf + string.Concat(buildable.Select(TechLocalisation)))]));
         }
         if (settings.Enabled && settings.VassalTerms is { Enabled: true } vassal
-            && VassalValidator.Buildable(vassal, catalogs.Vassal) is { IsEmpty: false } build)
+            && VassalValidator.Buildable(vassal, catalogs.Vassal, catalogs.Techs) is { IsEmpty: false } build)
             files.AddRange(VassalFiles(catalogs.Vassal, build));
         var hasChanges = files.Count > 0;
         files.Add((DescriptorPath, Encoding.UTF8.GetBytes(Descriptor(gameVersion))));
@@ -293,18 +293,18 @@ public static class AddonBuilder
     /// What Faz Addons writes for one custom resource group, whether it has errors or not (the build leaves those out): its block of
     /// <see cref="VassalGroupsPath"/>, with the ranges and Shown for of the types and type changes the build keeps from <paramref name="settings"/>.
     /// </summary>
-    public static string VassalText(ResourceGroup group, VassalTermsSettings settings, VassalCatalog catalog) =>
-        GroupBlock(group, VassalValidator.Buildable(settings, catalog), catalog);
+    public static string VassalText(ResourceGroup group, VassalTermsSettings settings, VassalCatalog catalog, TechAddonCatalog techs) =>
+        GroupBlock(group, VassalValidator.Buildable(settings, catalog, techs), catalog);
 
     /// <summary>
     /// A preview of what Faz Addons changes in a built-in resource group: its block with "…" for the game's lines, then the resources and value
     /// weight its change in <paramref name="settings"/> sets (with errors or not; values equal to the game's are left out) and the range lines
     /// appended to resource_min and resource_max for the types and type changes the build keeps.
     /// </summary>
-    public static string VassalText(ResourceGroupInfo group, VassalTermsSettings settings, VassalCatalog catalog)
+    public static string VassalText(ResourceGroupInfo group, VassalTermsSettings settings, VassalCatalog catalog, TechAddonCatalog techs)
     {
         string T(int n) => string.Concat(Enumerable.Repeat(Tab, n));
-        var build = VassalValidator.Buildable(settings, catalog);
+        var build = VassalValidator.Buildable(settings, catalog, techs);
         var edit = (settings.BaseGroupEdits ?? []).FirstOrDefault(e => SameKey(e.Group, group.Key));
         var change = ChangeOf(group, build with { GroupEdits = edit is null ? [] : [edit] });
 

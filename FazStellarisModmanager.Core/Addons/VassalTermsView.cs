@@ -220,7 +220,7 @@ public static class VassalTermsView
                 && SameKey(value.Term ?? "", term.Key))
                 terms[term.Key] = value.Key;
 
-        check ??= VassalValidator.Check(settings, catalog);
+        check ??= VassalValidator.Check(settings, catalog, TechAddonCatalog.Empty); // only the groups' issues are used here, and they don't depend on techs
         var groups = settings.Groups ?? [];
         var buildable = groups.Where((_, i) => i < check.Groups.Count && check.Groups[i].All(x => x.Level != TechIssueLevel.Error))
             .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -362,7 +362,7 @@ public static class VassalTermsView
     public static IReadOnlyList<VassalGroupRef> GroupRefs(VassalTermsSettings settings, VassalCatalog catalog, IReadOnlyList<GroupRange>? entries = null,
         VassalCheck? check = null)
     {
-        check ??= VassalValidator.Check(settings, catalog);
+        check ??= VassalValidator.Check(settings, catalog, TechAddonCatalog.Empty); // only the groups' issues are used here, and they don't depend on techs
         var refs = catalog.Groups.Select(g => BuiltInRef(g, settings)).ToList();
         var groups = settings.Groups ?? [];
         for (var i = 0; i < groups.Count; i++)

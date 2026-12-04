@@ -27,7 +27,8 @@ public static class AddonSettingsStore
     /// Without "key": null and blank keys, which a hand-edited file or a session host can send; neither means anything. The same goes for
     /// null techs and null items in a tech's lists; a tech's null texts become empty (which the validator reports). Vassal terms are cleaned
     /// the same way: null types, groups, edits, ranges and list items are dropped, null texts become empty, and terms with a null or blank
-    /// key or a null value are dropped.
+    /// key or a null value are dropped. The same goes for a type's bonuses and levels and a type change's level ranges; levels whose steps are all
+    /// null stay on with no steps, which the validator reports.
     /// </summary>
     internal static AddonSettings Clean(AddonSettings s)
     {
@@ -51,7 +52,12 @@ public static class AddonSettingsStore
                 {
                     Types = Kept(vassal.Types?.Where(t => (SubjectType?)t is not null).Select(Clean)),
                     BaseTypeEdits = Kept(vassal.BaseTypeEdits?.Where(e => (TypeEdit?)e is not null)
-                        .Select(e => e with { Type = e.Type ?? "", Contribution = Ranges(e.Contribution) ?? [] })),
+                        .Select(e => e with
+                        {
+                            Type = e.Type ?? "",
+                            Contribution = Ranges(e.Contribution) ?? [],
+                            Levels = Kept(e.Levels?.Where(l => (LevelRanges?)l is not null).Select(l => l with { Contribution = Ranges(l.Contribution) ?? [] })),
+                        })),
                     Groups = Kept(vassal.Groups?.Where(g => (ResourceGroup?)g is not null).Select(Clean)),
                     BaseGroupEdits = Kept(vassal.BaseGroupEdits?.Where(e => (GroupEdit?)e is not null)
                         .Select(e => e with { Group = e.Group ?? "", Resources = e.Resources?.Where(r => (string?)r is not null).ToList() })),
@@ -90,8 +96,23 @@ public static class AddonSettingsStore
             Terms = terms.Count == 0 ? null : terms,
             Contribution = Ranges(t.Contribution),
             RequirementsFrom = t.RequirementsFrom ?? "",
+            SubjectBonuses = Bonuses(t.SubjectBonuses),
+            OverlordBonuses = Bonuses(t.OverlordBonuses),
+            Levels = t.Levels is { } levels ? Clean(levels) : null,
         };
     }
+
+    static SubjectLevels Clean(SubjectLevels l) => l with
+    {
+        Icon = l.Icon ?? "",
+        LikedEthic = l.LikedEthic ?? "",
+        DislikedEthic = l.DislikedEthic ?? "",
+        Steps = Kept(l.Steps?.Where(s => (SubjectLevel?)s is not null)
+            .Select(s => s with { Subject = Bonuses(s.Subject), Overlord = Bonuses(s.Overlord), Contribution = Ranges(s.Contribution) })),
+    };
+
+    static IReadOnlyList<Bonus>? Bonuses(IReadOnlyList<Bonus>? bonuses) =>
+        Kept(bonuses?.Where(b => (Bonus?)b is not null).Select(b => b with { Modifier = b.Modifier ?? "" }));
 
     static ResourceGroup Clean(ResourceGroup g) => g with
     {

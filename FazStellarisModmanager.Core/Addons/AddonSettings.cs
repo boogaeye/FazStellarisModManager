@@ -232,8 +232,11 @@ public sealed record GroupRange(string Group, double Min, double Max, double Def
 /// <summary>
 /// One custom subject type (an agreement preset). <see cref="Icon"/> is a sprite name; <see cref="CopiedFrom"/> is the preset it was copied
 /// from (informational); <see cref="Terms"/> maps discrete terms to their default values; <see cref="Contribution"/> has one entry per resource
-/// group the type may use (groups without one aren't allowed); <see cref="RequirementsFrom"/> is the preset whose potential is copied ("" means
-/// anyone may offer it). Compares by value, including the terms and ranges (an empty map or list equals null).
+/// group the type may use (groups without one aren't allowed; it is the range of level I, and of every level when <see cref="Levels"/> is
+/// null); <see cref="RequirementsFrom"/> is the preset whose potential is copied ("" means anyone may offer it). The bonuses are always on
+/// while an agreement of the type runs: <see cref="SubjectBonuses"/> for the subject, <see cref="OverlordBonuses"/> for the overlord.
+/// <see cref="Levels"/> null means the type is not a specialist. Compares by value, including the terms, ranges and bonuses (an empty map or
+/// list equals null).
 /// </summary>
 public sealed record SubjectType(
     string Key, string Name, string Description, string Flavor, string Icon,
@@ -243,13 +246,17 @@ public sealed record SubjectType(
     string RequirementsFrom = "",
     bool PlayersCanPick = true,  // false -> hidden = yes
     bool AiProposes = true,      // false -> should_ai_use_for_proposals = no
-    int OverlordWeight = 50, int SubjectWeight = 50)
+    int OverlordWeight = 50, int SubjectWeight = 50,
+    IReadOnlyList<Bonus>? SubjectBonuses = null,
+    IReadOnlyList<Bonus>? OverlordBonuses = null,
+    SubjectLevels? Levels = null)
 {
     public bool Equals(SubjectType? other) =>
         other is not null && Key == other.Key && Name == other.Name && Description == other.Description && Flavor == other.Flavor
         && Icon == other.Icon && CopiedFrom == other.CopiedFrom && Items.Same(Terms, other.Terms) && Items.Same(Contribution, other.Contribution)
         && RequirementsFrom == other.RequirementsFrom && PlayersCanPick == other.PlayersCanPick && AiProposes == other.AiProposes
-        && OverlordWeight == other.OverlordWeight && SubjectWeight == other.SubjectWeight;
+        && OverlordWeight == other.OverlordWeight && SubjectWeight == other.SubjectWeight
+        && Items.Same(SubjectBonuses, other.SubjectBonuses) && Items.Same(OverlordBonuses, other.OverlordBonuses) && Equals(Levels, other.Levels);
 
     public override int GetHashCode()
     {
@@ -267,16 +274,70 @@ public sealed record SubjectType(
         hash.Add(AiProposes);
         hash.Add(OverlordWeight);
         hash.Add(SubjectWeight);
+        hash.Add(SubjectBonuses?.Count ?? 0);
+        hash.Add(OverlordBonuses?.Count ?? 0);
+        hash.Add(Levels);
         return hash.ToHashCode();
     }
 }
 
-/// <summary>New contribution ranges and defaults for a built-in subject type (preset key), one entry per resource group it changes.</summary>
-public sealed record TypeEdit(string Type, IReadOnlyList<GroupRange> Contribution)
-{
-    public bool Equals(TypeEdit? other) => other is not null && Type == other.Type && Items.Same(Contribution, other.Contribution);
+/// <summary>
+/// One modifier a subject type gives and its value. <see cref="Once"/> only matters for the overlord's bonuses: false adds the value up once
+/// per subject, true gives it once however many subjects there are; it is ignored in a level's bonuses (perks).
+/// </summary>
+public sealed record Bonus(string Modifier, double Value, bool Once = false);
 
-    public override int GetHashCode() => HashCode.Combine(Type, Contribution?.Count ?? 0);
+/// <summary>
+/// The levels of a specialist subject type (like the game's Bulwark): <see cref="Icon"/> is one of the game's specialist sprites (bulwark,
+/// scholarium or prospectorium), <see cref="LikedEthic"/> and <see cref="DislikedEthic"/> are regular ethic keys or ethic_gestalt_consciousness
+/// ("" for none), and <see cref="Steps"/> are the levels, 1 to 3, index 0 being level I. Compares by value, including the steps in order (an
+/// empty list equals null).
+/// </summary>
+public sealed record SubjectLevels(string Icon, string LikedEthic = "", string DislikedEthic = "", IReadOnlyList<SubjectLevel>? Steps = null)
+{
+    public bool Equals(SubjectLevels? other) =>
+        other is not null && Icon == other.Icon && LikedEthic == other.LikedEthic && DislikedEthic == other.DislikedEthic && Items.Same(Steps, other.Steps);
+
+    public override int GetHashCode() => HashCode.Combine(Icon, LikedEthic, DislikedEthic, Steps?.Count ?? 0);
+}
+
+/// <summary>
+/// One level of a specialist type. <see cref="Years"/> is the years at 100 loyalty to reach it from the previous level (ignored for level I);
+/// <see cref="Subject"/> and <see cref="Overlord"/> are the bonuses it gives (<see cref="Bonus.Once"/> is ignored); <see cref="Contribution"/>
+/// (levels II and III only; <see cref="GroupRange.Default"/> is ignored) holds the ranges that differ from the previous level, null for the
+/// same as the previous level. Compares by value, including the lists (an empty list equals null).
+/// </summary>
+public sealed record SubjectLevel(
+    double Years = 0,
+    IReadOnlyList<Bonus>? Subject = null,
+    IReadOnlyList<Bonus>? Overlord = null,
+    IReadOnlyList<GroupRange>? Contribution = null)
+{
+    public bool Equals(SubjectLevel? other) =>
+        other is not null && Years.Equals(other.Years) && Items.Same(Subject, other.Subject) && Items.Same(Overlord, other.Overlord)
+        && Items.Same(Contribution, other.Contribution);
+
+    public override int GetHashCode() => HashCode.Combine(Years, Subject?.Count ?? 0, Overlord?.Count ?? 0, Contribution?.Count ?? 0);
+}
+
+/// <summary>
+/// New contribution ranges and defaults for a built-in subject type (preset key), one entry per resource group it changes. For a game specialist,
+/// <see cref="Levels"/> holds the ranges of its levels II and III (an empty list equals null).
+/// </summary>
+public sealed record TypeEdit(string Type, IReadOnlyList<GroupRange> Contribution, IReadOnlyList<LevelRanges>? Levels = null)
+{
+    public bool Equals(TypeEdit? other) =>
+        other is not null && Type == other.Type && Items.Same(Contribution, other.Contribution) && Items.Same(Levels, other.Levels);
+
+    public override int GetHashCode() => HashCode.Combine(Type, Contribution?.Count ?? 0, Levels?.Count ?? 0);
+}
+
+/// <summary>The ranges of a game specialist's level II or III (<see cref="GroupRange.Default"/> is ignored).</summary>
+public sealed record LevelRanges(int Level, IReadOnlyList<GroupRange> Contribution)
+{
+    public bool Equals(LevelRanges? other) => other is not null && Level == other.Level && Items.Same(Contribution, other.Contribution);
+
+    public override int GetHashCode() => HashCode.Combine(Level, Contribution?.Count ?? 0);
 }
 
 /// <summary>
