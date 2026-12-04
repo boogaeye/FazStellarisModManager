@@ -157,7 +157,7 @@ Errors leave the custom type out, as today. They depend only on files and settin
 **Warnings** never change the build:
 - an unknown modifier, or one that may not apply to an empire, worded as in `TechValidator` and depending on the modifier list's source;
 - a bonus value of 0;
-- the starting value outside a later level's effective range: "At level N the starting value X is outside the allowed range." For a TypeEdit, this applies to groups with a level-I entry: its Default against the edit's effective range at each later level.
+- the starting value outside a later level's effective range: "At level N the starting value X is outside the allowed range." For a TypeEdit, this applies to groups with a level-I entry: its Default against the edit's effective range at each later level. It is skipped at a level where the edit's Default equals the game's starting value for that group and the edit's range there equals the game's range at that level: the game's own data is that way (Bulwark starts at -30% with a level II range of -75% to -45%), and the editor stores the game's values explicitly for groups the user didn't touch.
 - levels on with no level bonuses at all.
 
 ## Building (`AddonBuilder`)
@@ -236,7 +236,7 @@ The settings change, so the protocol goes from **7 to 8**, with a framing round 
 Custom type editor:
 - **Bonuses section:**
   - two columns, **Subject gets** and **Overlord gets**;
-  - rows show the modifier name (localised, else the key), the key, the value with a % display for `_mult` keys like the Technologies editor, and remove;
+  - rows show the modifier name (localised, else the key), the key, the value, and remove. Values of `_mult` keys are typed and shown in percent (10 for 0.1, with a % suffix), as the mockup shows them;
   - overlord rows have an **each subject / once** switch;
   - "＋ Add modifier" uses the same search as the Technologies editor. Extract it into a shared component (e.g. `Components/ModifierPicker.razor`) used by both editors.
 - **Levels section:**
@@ -246,6 +246,7 @@ Custom type editor:
   - level cards with "from the start" or "after [N] years at 100 loyalty" / "after [N] more years", and Subject and Overlord bonus lists.
   - **Turning Levels on** creates level I plus levels II and III with Years 10 and 30, no bonuses, and no level ranges (= previous).
   - **Turning Levels off** sets `Levels = null`. When any level has bonuses or its own ranges, it asks for confirmation first, the same way Delete does.
+  - **Lowering the number of levels** asks the same confirmation when a level being dropped has bonuses or its own ranges.
 - **Contribution section:**
   - with Levels on, one row per group with a range column per level (dual slider and numbers);
   - the starting-value marker on level I only;
