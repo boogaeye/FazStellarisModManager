@@ -394,7 +394,31 @@ public class VassalLevelsValidatorTests
         var levelled = plain with { Levels = [new LevelRanges(2, [new GroupRange("resource_subsidies_tiers", -0.6, -0.2)])] };
 
         Assert.Contains("your range applies at every specialist tier", Assert.Single(Of(plain), i => i.Level == TechIssueLevel.Warning).Message);
-        Assert.Empty(Of(levelled));
+        Assert.DoesNotContain(Of(levelled), i => i.Message.Contains("every specialist tier"));
+    }
+
+    [Fact]
+    public void A_level_entry_without_a_level_one_entry_for_the_group_is_fine_and_keeps_the_games_range()
+    {
+        var edit = new TypeEdit("preset_bulwark", [], [new LevelRanges(2, [new GroupRange("resource_subsidies_tiers", -0.6, -0.4)])]);
+
+        Assert.Empty(Of(edit));
+    }
+
+    [Fact]
+    public void A_type_changes_starting_value_outside_a_later_levels_range_is_a_warning()
+    {
+        // The game's level II range is -0.45; level III is the edit's.
+        var edit = new TypeEdit("preset_bulwark", [new GroupRange("resource_subsidies_tiers", -0.5, -0.1, -0.1)],
+            [new LevelRanges(3, [new GroupRange("resource_subsidies_tiers", -0.7, -0.4)])]);
+
+        var warnings = Of(edit).Where(i => i.Level == TechIssueLevel.Warning).ToList();
+
+        Assert.Equal(["At level 2 the starting value -10% is outside the allowed range.", "At level 3 the starting value -10% is outside the allowed range."],
+            warnings.Select(w => w.Message));
+        Assert.All(warnings, w => Assert.Equal(("Contribution", "resource_subsidies_tiers"), (w.Field, w.Group)));
+        // Without level entries there is no such warning.
+        Assert.DoesNotContain(Of(edit with { Levels = null }), i => i.Message.StartsWith("At level"));
     }
 
     // ---- Warnings

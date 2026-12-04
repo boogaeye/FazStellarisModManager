@@ -19,11 +19,20 @@ public static class SubjectRanges
         At(first, group, level, n => n >= 2 && n <= (steps?.Count ?? 0) ? Entry(steps![n - 1].Contribution, group) : null);
 
     /// <summary>
-    /// The range of <paramref name="group"/> at <paramref name="level"/> for a built-in specialist type whose level I range is
-    /// <paramref name="first"/> and whose changes to levels II and III are <paramref name="levels"/>, as for <see cref="At(IReadOnlyList{GroupRange}?, IReadOnlyList{SubjectLevel}?, string, int)"/>.
+    /// The range of the game's <paramref name="game"/> group at <paramref name="level"/> (1 to 3) for an agreement of the built-in specialist
+    /// <paramref name="preset"/> changed by <paramref name="first"/> (the edit's level I ranges) and <paramref name="levels"/> (its entries
+    /// for levels II and III): the edit's entry for that level, else the game's own range at it. Never null. The starting value is the edit's
+    /// level I one, else 0.
     /// </summary>
-    public static GroupRange? AtEdit(IReadOnlyList<GroupRange>? first, IReadOnlyList<LevelRanges>? levels, string group, int level) =>
-        At(first, group, level, n => Entry(levels?.FirstOrDefault(l => l.Level == n)?.Contribution, group));
+    public static GroupRange AtEdit(IReadOnlyList<GroupRange>? first, IReadOnlyList<LevelRanges>? levels, ResourceGroupInfo game, string preset, int level)
+    {
+        var n = Math.Clamp(level, 1, MaxLevels);
+        var start = Entry(first, game.Key);
+        var own = n == 1 ? start : Entry(levels?.FirstOrDefault(l => l.Level == n)?.Contribution, game.Key);
+        if (own is not null) return own with { Group = game.Key, Default = start?.Default ?? own.Default };
+        var range = game.RangeFor(preset, n);
+        return new GroupRange(game.Key, range.Min, range.Max, start?.Default ?? 0);
+    }
 
     static GroupRange? At(IReadOnlyList<GroupRange>? first, string group, int level, Func<int, GroupRange?> explicitAt)
     {

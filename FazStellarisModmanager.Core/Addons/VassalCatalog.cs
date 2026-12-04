@@ -333,7 +333,7 @@ public sealed class VassalCatalog
 
         // The ranges at levels II and III of the presets with tier modifiers.
         var tiers = new Dictionary<string, IReadOnlyList<GroupRangeInfo>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var preset in min.Modifiers.Concat(max.Modifiers).Where(m => m.Tier is not null).SelectMany(m => m.Presets).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var preset in min.Modifiers.Concat(max.Modifiers).Where(m => m.Tiers is not null).SelectMany(m => m.Presets).Distinct(StringComparer.OrdinalIgnoreCase))
             tiers[preset] = [Evaluate(min, max, preset, 2), Evaluate(min, max, preset, 3)];
 
         return new ResourceGroupInfo(d.Key, name, resources,
@@ -356,7 +356,7 @@ public sealed class VassalCatalog
     // specialist tier): it marks the range of each preset it names as tiered, or every range when it names none. A tier modifier is plain
     // except for "specialist_tier = N" (and has_active_specialization = <any>): it names its presets, applies at level N only and marks them
     // tiered.
-    sealed record RangeModifier(IReadOnlyList<(string Op, double? Value)> Changes, IReadOnlyList<string> Presets, bool Plain, bool Unconditional, int? Tier = null);
+    sealed record RangeModifier(IReadOnlyList<(string Op, double? Value)> Changes, IReadOnlyList<string> Presets, bool Plain, bool Unconditional, IReadOnlyList<int>? Tiers = null);
 
     // The base of resource_min or resource_max (the game's limit when absent or not a number) and its modifiers in order.
     sealed record RangeSide(double Base, IReadOnlyList<RangeModifier> Modifiers)
@@ -382,7 +382,7 @@ public sealed class VassalCatalog
                 }
                 if (TierPresets(m, conditions) is { } tiered)
                 {
-                    modifiers.Add(new RangeModifier(changes, tiered.Presets, Plain: true, Unconditional: false, Tier: tiered.Tier));
+                    modifiers.Add(new RangeModifier(changes, tiered.Presets, Plain: true, Unconditional: false, Tiers: tiered.Tiers));
                     continue;
                 }
                 var plain = m.Items.Count == 0 && conditions.Count == 1 ? PlainPresets(conditions[0]) : null;
@@ -401,10 +401,10 @@ public sealed class VassalCatalog
             foreach (var m in Modifiers)
             {
                 var named = preset is not null && m.Presets.Contains(preset, StringComparer.OrdinalIgnoreCase);
-                if (m.Tier is { } tier)
+                if (m.Tiers is { } tiers)
                 {
                     if (named) tiered = true;
-                    if (!named || level < 2 || level != tier) continue;
+                    if (!named || level < 2 || !tiers.Contains(level)) continue;
                 }
                 else if (!m.Plain && !m.Unconditional)
                 {
@@ -430,16 +430,37 @@ public sealed class VassalCatalog
             return value;
         }
 
-        // "specialist_tier = N" (N from 1 on) with "agreement_preset = P" or an OR of them, and optionally "has_active_specialization = <any>",
-        // gives N and the presets; any other conditions null.
-        static (int Tier, List<string> Presets)? TierPresets(PdxBlock modifier, List<PdxEntry> conditions)
+        // A tier condition ("specialist_tier = N", N from 1 on, or an OR of only those) with "agreement_preset = P" or an OR of them, and
+        // optionally "has_active_specialization = <any>", gives the tiers and the presets; any other conditions null.
+        static (IReadOnlyList<int> Tiers, List<string> Presets)? TierPresets(PdxBlock modifier, List<PdxEntry> conditions)
         {
             if (modifier.Items.Count > 0) return null;
-            var tiers = conditions.Where(c => c.Value is string && c.Op == "=" && c.Key.Equals("specialist_tier", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (tiers.Count != 1 || !int.TryParse((string)tiers[0].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tier) || tier < 1) return null;
-            var rest = conditions.Where(c => !ReferenceEquals(c, tiers[0])
+            var tierConditions = conditions.Select(c => (Entry: c, Tiers: TierValues(c))).Where(t => t.Tiers is not null).ToList();
+            if (tierConditions.Count != 1) return null;
+            var rest = conditions.Where(c => !ReferenceEquals(c, tierConditions[0].Entry)
                 && !(c.Value is string && c.Op == "=" && c.Key.Equals("has_active_specialization", StringComparison.OrdinalIgnoreCase))).ToList();
-            return rest.Count == 1 && PlainPresets(rest[0]) is { } presets ? (tier, presets) : null;
+            return rest.Count == 1 && PlainPresets(rest[0]) is { } presets ? (tierConditions[0].Tiers!, presets) : null;
+        }
+
+        // The tiers of "specialist_tier = N" or "OR = { specialist_tier = n … }"; null for anything else.
+        static List<int>? TierValues(PdxEntry condition)
+        {
+            if (IsTier(condition, out var one)) return [one];
+            if (!condition.Key.Equals("OR", StringComparison.OrdinalIgnoreCase) || condition.Value is not PdxBlock any || any.Items.Count > 0 || any.Entries.Count == 0) return null;
+            var tiers = new List<int>();
+            foreach (var e in any.Entries)
+            {
+                if (!IsTier(e, out var n)) return null;
+                tiers.Add(n);
+            }
+            return tiers;
+        }
+
+        static bool IsTier(PdxEntry e, out int tier)
+        {
+            tier = 0;
+            return e.Value is string text && e.Op == "=" && e.Key.Equals("specialist_tier", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out tier) && tier >= 1;
         }
 
         // "agreement_preset = P", or "OR = { agreement_preset = P … }" with nothing else, gives the presets; any other condition null.

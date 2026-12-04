@@ -138,7 +138,11 @@ public static class VassalValidator
         }
 
         for (var i = 0; i < types.Count; i++) typeIssues[i].AddRange(TypeWarnings(types[i], techs));
-        for (var i = 0; i < typeEdits.Count; i++) typeEditIssues[i].AddRange(TypeEditWarnings(typeEdits[i], catalog));
+        for (var i = 0; i < typeEdits.Count; i++)
+        {
+            typeEditIssues[i].AddRange(TypeEditWarnings(typeEdits[i], catalog));
+            typeEditIssues[i].AddRange(TypeEditLevelWarnings(typeEdits[i], catalog));
+        }
         for (var i = 0; i < groups.Count; i++) groupIssues[i].AddRange(GroupWarnings(groups[i].Resources ?? [], groups[i].Weight));
         for (var i = 0; i < groupEdits.Count; i++) groupEditIssues[i].AddRange(GroupWarnings(groupEdits[i].Resources, groupEdits[i].Weight));
 
@@ -488,6 +492,22 @@ public static class VassalValidator
             if (c.FindGroup(r.Group) is { } g && g.RangeFor(e.Type).Tiered)
                 yield return Warning(nameof(TypeEdit.Contribution),
                     $"{g.Name}: the game's range for this type depends on more, such as the specialist tier; your range applies at every specialist tier.", r.Group);
+    }
+
+    // Agreements start at the edit's level I value, whatever the later levels allow (the game's own range where the edit has no entry).
+    static IEnumerable<VassalIssue> TypeEditLevelWarnings(TypeEdit e, VassalCatalog c)
+    {
+        if ((e.Levels?.Count ?? 0) == 0 || c.FindPreset(e.Type) is not { Specialist: { } key } || c.FindSpecialist(key) is not { } specialist) yield break;
+        foreach (var start in e.Contribution ?? [])
+        {
+            if (c.FindGroup(start.Group) is not { } group) continue;
+            for (var level = 2; level <= Math.Min(specialist.LevelCount, MaxLevels); level++)
+            {
+                var range = SubjectRanges.AtEdit(e.Contribution, e.Levels, group, e.Type, level);
+                if (start.Default < range.Min - Tolerance || start.Default > range.Max + Tolerance)
+                    yield return Warning(nameof(TypeEdit.Contribution), $"At level {level} the starting value {Percent(start.Default)} is outside the allowed range.", start.Group);
+            }
+        }
     }
 
     static IEnumerable<VassalIssue> GroupWarnings(IReadOnlyList<string>? resources, double? weight)

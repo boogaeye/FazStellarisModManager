@@ -151,6 +151,21 @@ public class VassalLevelsCatalogTests
     }
 
     [Fact]
+    public void A_tier_condition_may_be_an_or_of_tiers_and_the_presets_an_or_of_presets()
+    {
+        var group = Game.FindGroup("resource_subsidies_or_tiers")!;
+
+        // The game's Prospectorium shape: preset + has_active_specialization + OR = { specialist_tier = 2 specialist_tier = 3 }.
+        Assert.Equal(-0.75, group.RangeFor("preset_bulwark", 1).Min);
+        Assert.Equal(0.3, group.RangeFor("preset_bulwark", 2).Min);
+        // Tier 3 also matches the later modifier (an OR of presets, tier 3): the last one wins.
+        Assert.Equal(0.1, group.RangeFor("preset_bulwark", 3).Min);
+        Assert.Equal((-0.75, 0.1), (group.RangeFor("preset_scholarium", 1).Min, group.RangeFor("preset_scholarium", 3).Min));
+        Assert.Equal(-0.75, group.RangeFor("preset_scholarium", 2).Min);
+        Assert.True(group.RangeFor("preset_scholarium", 2).Tiered);
+    }
+
+    [Fact]
     public void The_synthetic_guard_tier_without_has_active_specialization_counts()
     {
         var basic = Game.FindGroup("resource_subsidies_basic")!;

@@ -351,6 +351,31 @@ public static class VassalFixture
         	potential = { agreement_preset = preset_scholarium }
         }
 
+        resource_subsidies_or_tiers = {
+        	term = resource_subsidies
+        	resources = { exotic_gases }
+        	resource_min = {
+        		base = -0.75
+        		modifier = {
+        			set = 0.3
+        			agreement_preset = preset_bulwark
+        			has_active_specialization = specialist_bulwark
+        			OR = {
+        				specialist_tier = 2
+        				specialist_tier = 3
+        			}
+        		}
+        		modifier = {
+        			set = 0.1
+        			OR = {
+        				agreement_preset = preset_bulwark
+        				agreement_preset = preset_scholarium
+        			}
+        			specialist_tier = 3
+        		}
+        	}
+        }
+
         resource_subsidies_tiers = {
         	term = resource_subsidies
         	resources = { rare_crystals }

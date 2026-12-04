@@ -67,12 +67,32 @@ public class SubjectRangesTests
     [Fact]
     public void Edits_of_base_game_types_work_the_same_way_with_their_level_entries()
     {
-        var edits = new[] { new LevelRanges(3, [new GroupRange(Basic, 0.2, 0.45)]), new LevelRanges(2, [new GroupRange(Basic, 0.3, 0.6)]) };
+        var game = Game.FindGroup("resource_subsidies_tiers")!;
+        var key = game.Key;
+        GroupRange[] first = [new(key, -0.5, -0.1, -0.2)];
+        var edits = new[] { new LevelRanges(3, [new GroupRange(key, -0.7, -0.4)]) };
 
-        Assert.Equal(new GroupRange(Basic, 0.3, 0.75, 0.3), SubjectRanges.AtEdit(First, edits, Basic, 1));
-        Assert.Equal(new GroupRange(Basic, 0.3, 0.6, 0.3), SubjectRanges.AtEdit(First, edits, Basic, 2));
-        Assert.Equal(new GroupRange(Basic, 0.2, 0.45, 0.3), SubjectRanges.AtEdit(First, edits, Basic, 3));
-        Assert.Equal(new GroupRange(Rare, 0, 0.5, 0.25), SubjectRanges.AtEdit(First, edits, Rare, 3));
-        Assert.Equal(new GroupRange(Basic, 0.3, 0.75, 0.3), SubjectRanges.AtEdit(First, null, Basic, 3));
+        // The edit's entry for the level, else the game's own range at it (tier 2: -0.45 to -0.45); the starting value is the edit's.
+        Assert.Equal(new GroupRange(key, -0.5, -0.1, -0.2), SubjectRanges.AtEdit(first, edits, game, "preset_bulwark", 1));
+        Assert.Equal(new GroupRange(key, -0.45, -0.45, -0.2), SubjectRanges.AtEdit(first, edits, game, "preset_bulwark", 2));
+        Assert.Equal(new GroupRange(key, -0.7, -0.4, -0.2), SubjectRanges.AtEdit(first, edits, game, "preset_bulwark", 3));
+    }
+
+    [Fact]
+    public void An_edit_with_a_level_entry_but_no_level_one_entry_keeps_the_games_level_one_range()
+    {
+        var game = Game.FindGroup("resource_subsidies_tiers")!;
+
+        Assert.Equal(new GroupRange(game.Key, -0.3, -0.3), SubjectRanges.AtEdit(null, [new LevelRanges(2, [new GroupRange(game.Key, -0.6, -0.4)])], game, "preset_bulwark", 1));
+        Assert.Equal(new GroupRange(game.Key, -0.6, -0.4), SubjectRanges.AtEdit(null, [new LevelRanges(2, [new GroupRange(game.Key, -0.6, -0.4)])], game, "preset_bulwark", 2));
+        Assert.Equal(new GroupRange(game.Key, -0.3, -0.6), SubjectRanges.AtEdit(null, null, game, "preset_bulwark", 3));
+    }
+
+    static readonly VassalCatalog Game = Build();
+
+    static VassalCatalog Build()
+    {
+        using var f = FazStellarisModmanager.Tests.TestUtil.VassalFixture.GameWithSpecialists();
+        return f.VassalCatalog();
     }
 }
