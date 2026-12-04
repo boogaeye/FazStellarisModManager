@@ -111,7 +111,7 @@ public sealed record LevelRanges(int Level, IReadOnlyList<GroupRange> Contributi
 - **Equality and hashing:** by value, lists in order, as for the existing records. `AddonSettingsStore` drops nulls on load.
 - **Allowed groups:** the groups in `Contribution` (level I) are the allowed groups at every level. A level entry for a group that level I doesn't allow is an error. This applies to custom types only.
 - **TypeEdit levels** (base-game specialists):
-  - A level with no explicit entry keeps the game's own range at that level, and no line is written for it.
+  - A level with no explicit entry keeps the game's own range at that level. When the edit also has a level-I entry for that group, a tier line repeating the game's range is written (see Building).
   - A level entry may exist without a level-I entry for that group; the game's level-I range then stays.
   - The effective range of an edited group at level N is the edit's entry for N, else the game's range at N.
 - **Effective range of a group at level N:** the nearest explicit entry at or below N, with level I's `Contribution` as the base.
