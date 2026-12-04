@@ -147,10 +147,11 @@ public class VassalLevelsSettingsTests
         // Levels with only null steps stay, with no steps (the validator reports that).
         Assert.NotNull(v.Types[1].Levels);
         Assert.Null(v.Types[1].Levels!.Steps);
+        // A level entry left without ranges counts as none, so it goes.
         var edit = Assert.Single(v.BaseTypeEdits!);
-        Assert.Equal([2, 3], edit.Levels!.Select(l => l.Level));
-        Assert.Empty(edit.Levels![0].Contribution);
-        Assert.Equal([new GroupRange("", 0, 0.5)], edit.Levels[1].Contribution);
+        var level = Assert.Single(edit.Levels!);
+        Assert.Equal(3, level.Level);
+        Assert.Equal([new GroupRange("", 0, 0.5)], level.Contribution);
     }
 
     [Fact]
@@ -166,6 +167,6 @@ public class VassalLevelsSettingsTests
         var v = AddonSettingsStore.Load(file).VassalTerms!;
 
         Assert.Equal(new SubjectLevels("scholarium", Steps: [new SubjectLevel(), new SubjectLevel(12)]), v.Types![0].Levels);
-        Assert.Equal([new LevelRanges(2, [])], v.BaseTypeEdits![0].Levels!);
+        Assert.Null(v.BaseTypeEdits![0].Levels); // a level entry without ranges counts as none
     }
 }

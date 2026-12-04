@@ -713,6 +713,20 @@ public class VassalTermsViewTests
     }
 
     [Fact]
+    public void A_level_I_range_of_0_to_0_is_not_allowed_at_any_level_whatever_the_later_levels_say()
+    {
+        var settings = new VassalTermsSettings();
+        var t = VassalTermsView.EditStep(Specialist() with { Contribution = [new GroupRange(Basic, 0, 0)] }, 2,
+            s => s with { Contribution = [new GroupRange(Basic, 0.3, 0.6)] });
+        var row = VassalTermsView.CustomRows(t, settings, Game).Single(r => r.Group.Key == Basic);
+
+        Assert.False(row.Allowed);
+        var cells = VassalTermsView.CustomLevelCells(t, row);
+        Assert.All(cells, c => AssertRange(c.Range, Basic, 0, 0, 0));
+        Assert.Equal([true, false, false], cells.Select(c => c.Explicit)); // the level ranges are ignored
+    }
+
+    [Fact]
     public void Renaming_or_removing_a_group_updates_the_level_ranges_that_name_it()
     {
         var type = Mining() with { Levels = new SubjectLevels("bulwark", Steps: [new SubjectLevel(), new SubjectLevel(10, Contribution: [new GroupRange(Rare, 0, 0.1)])]) };
@@ -776,26 +790,24 @@ public class VassalTermsViewTests
     }
 
     [Fact]
-    public void Editing_a_built_in_specialists_level_stores_every_level_of_every_group_and_the_games_ranges_again_drop_the_change()
+    public void Editing_a_built_in_specialists_level_stores_every_level_of_that_group_and_the_games_ranges_again_drop_the_change()
     {
         var s = With(new VassalTermsSettings());
 
         s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", OrTiers, 2, r => VassalTermsView.WithMax(r, 0.6));
 
+        // The group edited gets level I (with the starting value) and every later level, the game's where unedited; the other groups nothing.
         var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
-        string[] shown = [Basic, Advanced, Strategic, OrTiers, Tiers]; // Unity is only for preset_purger
-        Assert.Equal(shown, edit.Contribution.Select(r => r.Group));
+        Assert.Equal([OrTiers], edit.Contribution.Select(r => r.Group));
         Assert.Equal([2, 3], edit.Levels!.Select(l => l.Level));
-        Assert.All(edit.Levels!, l => Assert.Equal(shown, l.Contribution.Select(r => r.Group)));
+        Assert.All(edit.Levels!, l => Assert.Equal([OrTiers], l.Contribution.Select(r => r.Group)));
         AssertRange(VassalTermsView.Entry(edit.Contribution, OrTiers)!, OrTiers, -0.75, 0.75, 0);
         AssertRange(VassalTermsView.Entry(edit.Levels![0].Contribution, OrTiers)!, OrTiers, 0.3, 0.6, 0);
         AssertRange(VassalTermsView.Entry(edit.Levels[1].Contribution, OrTiers)!, OrTiers, 0.1, 0.75, 0);
-        AssertRange(VassalTermsView.Entry(edit.Contribution, Tiers)!, Tiers, -0.3, -0.3, -0.3); // with the starting value
-        AssertRange(VassalTermsView.Entry(edit.Levels[0].Contribution, Tiers)!, Tiers, -0.45, -0.45, 0);
         var issues = VassalValidator.Validate(edit, s.VassalTerms, Specialists, TechAddonCatalog.Empty);
         Assert.DoesNotContain(issues, i => i.Level == TechIssueLevel.Error);
-        // The groups and levels left as the game has them don't warn about their starting value (Bulwark starts outside its later ranges);
-        // the level changed here does.
+        // The level left as the game has it doesn't warn about the starting value (the game's own range there excludes it); the level changed
+        // here does.
         var start = Assert.Single(issues, i => i.Message.StartsWith("At level"));
         Assert.Equal((OrTiers, "At level 2 the starting value 0% is outside the allowed range."), (start.Group, start.Message));
         Assert.True(BulwarkCells(s.VassalTerms, OrTiers)[1].Changed);
@@ -818,16 +830,19 @@ public class VassalTermsViewTests
     }
 
     [Fact]
-    public void Resetting_a_built_in_specialists_row_returns_every_level_to_the_game_and_the_last_one_drops_the_change()
+    public void Resetting_a_built_in_specialists_row_takes_the_group_out_at_every_level_and_the_last_one_drops_the_change()
     {
         var s = With(new VassalTermsSettings());
         s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", OrTiers, 2, r => VassalTermsView.WithMax(r, 0.6));
         s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", Strategic, 3, r => VassalTermsView.WithMin(r, 0));
 
+        // Back to the game's: the group has no entries, so it follows the game (and other mods) again.
         s = VassalTermsView.ResetTypeLevels(s, Specialists, "preset_bulwark", OrTiers);
         var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
-        AssertRange(VassalTermsView.Entry(edit.Levels![0].Contribution, OrTiers)!, OrTiers, 0.3, 0.75, 0);
-        AssertRange(VassalTermsView.Entry(edit.Levels[1].Contribution, Strategic)!, Strategic, 0, 0.75, 0);
+        Assert.Equal([Strategic], edit.Contribution.Select(r => r.Group));
+        Assert.All(edit.Levels!, l => Assert.Equal([Strategic], l.Contribution.Select(r => r.Group)));
+        AssertRange(VassalTermsView.Entry(edit.Levels![1].Contribution, Strategic)!, Strategic, 0, 0.75, 0);
+        Assert.All(BulwarkCells(s.VassalTerms!, OrTiers), c => Assert.False(c.Explicit || c.Changed));
 
         s = VassalTermsView.ResetTypeLevels(s, Specialists, "preset_bulwark", Strategic);
         Assert.Null(s.VassalTerms!.BaseTypeEdits);
@@ -868,7 +883,7 @@ public class VassalTermsViewTests
 
         s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", Basic, 2, r => VassalTermsView.WithMax(r, 0.5));
         var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
-        Assert.Contains(Advanced, edit.Contribution.Select(r => r.Group)); // the game's groups are all stored
+        Assert.Equal([Basic], edit.Contribution.Select(r => r.Group));
         Assert.Null(VassalTermsView.Entry(edit.Contribution, Rare));
         Assert.All(edit.Levels!, l => Assert.Null(VassalTermsView.Entry(l.Contribution, Rare)));
 
@@ -885,7 +900,56 @@ public class VassalTermsViewTests
         edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
         Assert.Null(VassalTermsView.Entry(edit.Contribution, Rare));
         Assert.All(edit.Levels!, l => Assert.Null(VassalTermsView.Entry(l.Contribution, Rare)));
-        AssertRange(VassalTermsView.Entry(edit.Levels[0].Contribution, Basic)!, Basic, -0.75, 0.5, 0);
+        AssertRange(VassalTermsView.Entry(edit.Levels![0].Contribution, Basic)!, Basic, -0.75, 0.5, 0);
+    }
+
+    [Fact]
+    public void Editing_a_built_in_specialists_group_adds_no_entries_for_the_game_groups_it_leaves_alone()
+    {
+        var s = With(new VassalTermsSettings());
+
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", Basic, 2, r => VassalTermsView.WithMax(r, 0.5));
+
+        var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
+        Assert.Null(VassalTermsView.Entry(edit.Contribution, Advanced));
+        Assert.All(edit.Levels!, l => Assert.Null(VassalTermsView.Entry(l.Contribution, Advanced)));
+        Assert.All(BulwarkCells(s.VassalTerms!, Advanced), c => Assert.False(c.Explicit || c.Changed));
+        // A group the change has an entry for is kept, made explicit at every level; an old change's range applies at every level, so it stays so.
+        var old = With(new VassalTermsSettings(BaseTypeEdits: [new TypeEdit("preset_bulwark", [new GroupRange(Advanced, -0.5, 0.5)])]));
+        edit = Assert.Single(VassalTermsView.EditTypeLevelRange(old, Specialists, "preset_bulwark", Basic, 2, r => VassalTermsView.WithMax(r, 0.5)).VassalTerms!.BaseTypeEdits!);
+        Assert.Equal([Basic, Advanced], edit.Contribution.Select(r => r.Group));
+        Assert.All(edit.Levels!, l => AssertRange(VassalTermsView.Entry(l.Contribution, Advanced)!, Advanced, -0.5, 0.5, 0));
+    }
+
+    [Fact]
+    public void A_level_entry_without_ranges_counts_as_none_for_the_build_the_validator_and_the_grid()
+    {
+        var edit = new TypeEdit("preset_bulwark", [new GroupRange(Tiers, -0.6, -0.15, -0.3)], [new LevelRanges(2, [])]);
+        var s = new VassalTermsSettings(BaseTypeEdits: [edit]);
+
+        // The build writes only the level I line, which comes after the game's level lines, so it applies at every level ...
+        var text = AddonBuilder.VassalText(Specialists.FindGroup(Tiers)!, s, Specialists, TechAddonCatalog.Empty);
+        Assert.Contains("modifier = { set = -0.6 agreement_preset = preset_bulwark } # Faz Addons", text);
+        Assert.DoesNotContain("has_active_specialization = specialist_bulwark specialist_tier = 2 } # Faz Addons", text);
+        // ... as the grid shows it, and the validator warns as for a change without levels.
+        Assert.All(BulwarkCells(s, Tiers), c => AssertRange(c.Range, Tiers, -0.6, -0.15, -0.3));
+        Assert.Contains(VassalValidator.Validate(edit, s, Specialists, TechAddonCatalog.Empty), i => i.Message.Contains("every specialist tier"));
+        Assert.False(SubjectRanges.HasLevelRanges(edit.Levels));
+    }
+
+    [Fact]
+    public void A_change_with_levels_to_a_type_without_a_specialist_can_be_reset()
+    {
+        // The specialist is gone (or never was): the change's level ranges can't apply, and a reset takes them away too.
+        var s = With(new VassalTermsSettings(BaseTypeEdits:
+            [new TypeEdit("preset_vassal", [new GroupRange(Basic, -0.5, 0.5)], [new LevelRanges(2, [new GroupRange(Advanced, 0, 0.5)])])]));
+        Assert.Null(VassalTermsView.ResetTypeLevels(s, Specialists, "preset_vassal", Basic).VassalTerms!.BaseTypeEdits);
+
+        // A group with only level ranges offers the reset too.
+        var levelsOnly = With(new VassalTermsSettings(BaseTypeEdits: [new TypeEdit("preset_vassal", [], [new LevelRanges(2, [new GroupRange(Advanced, 0, 0.5)])])]));
+        Assert.True(VassalTermsView.HasTypeEntry(levelsOnly.VassalTerms!, "preset_vassal", Advanced));
+        Assert.False(VassalTermsView.HasTypeEntry(levelsOnly.VassalTerms!, "preset_vassal", Basic));
+        Assert.Null(VassalTermsView.ResetTypeLevels(levelsOnly, Specialists, "preset_vassal", Advanced).VassalTerms!.BaseTypeEdits);
     }
 
     [Fact]

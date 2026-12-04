@@ -214,8 +214,9 @@ public static partial class AddonBuilder
     /// lines, would otherwise win at those levels too;</item>
     /// <item>each custom type: its level I range, then for a type with levels a line for every later level with that level's effective range
     /// (see <see cref="SubjectRanges.At(IReadOnlyList{GroupRange}, IReadOnlyList{SubjectLevel}, string, int)"/>), even one equal to the
-    /// level before, so it doesn't matter whether specialist_tier means that level or that level and up. A type without a range for the group
-    /// gets one 0 to 0 line when <paramref name="notAllowedWithoutRange"/>, else none (the group's base applies to it);</item>
+    /// level before, so it doesn't matter whether specialist_tier means that level or that level and up. A level I range of 0 to 0 doesn't
+    /// allow the group at any level: it is the one line. A type without a range for the group gets one 0 to 0 line when
+    /// <paramref name="notAllowedWithoutRange"/>, else none (the group's base applies to it);</item>
     /// <item>last, the level ranges of built-in type changes without a level I range for the group (only the levels they have), where they
     /// still win at their level.</item>
     /// </list>
@@ -238,6 +239,7 @@ public static partial class AddonBuilder
             if (RangeOf(t.Contribution, group) is { } r)
             {
                 ranges.Add(new(t.Key, r.Min, r.Max));
+                if (SubjectRanges.IsNotAllowed(r)) continue;
                 var steps = t.Levels?.Steps ?? [];
                 for (var level = 2; level <= Math.Min(steps.Count, SubjectRanges.MaxLevels); level++)
                     if (SubjectRanges.At(t.Contribution, steps, group, level) is { } at)
@@ -253,11 +255,13 @@ public static partial class AddonBuilder
     /// The range lines of a built-in type change with levels (none without) for a group, at the levels of the preset's specialist, in level
     /// order. With <paramref name="everyLevel"/> (the change has a level I line for the group), every level from II to the specialist's count
     /// gets its effective range: the change's entry for that level, else the game's range there (<see cref="SubjectRanges.AtEdit"/>), or in a
-    /// custom group, which has no levels in the game, the change's level I range. Otherwise only the levels with an entry get a line.
+    /// custom group, which has no levels in the game, the change's level I range (<see cref="SubjectRanges.AtEditCustom"/>). Otherwise only
+    /// the levels with an entry get a line. Level entries without ranges count as none (<see cref="SubjectRanges.HasLevelRanges"/>).
     /// </summary>
     static IEnumerable<TypeRange> EditLevelRanges(TypeEdit e, string group, VassalCatalog catalog, bool everyLevel)
     {
-        if (e.Levels is not { Count: > 0 } levels || catalog.FindPreset(e.Type)?.Specialist is not { } specialist) yield break;
+        if (!SubjectRanges.HasLevelRanges(e.Levels) || catalog.FindPreset(e.Type)?.Specialist is not { } specialist) yield break;
+        var levels = e.Levels!;
         if (!everyLevel)
         {
             foreach (var level in levels.OrderBy(l => l.Level))
@@ -270,7 +274,7 @@ public static partial class AddonBuilder
         {
             var range = game is not null
                 ? SubjectRanges.AtEdit(e.Contribution, levels, game, e.Type, n)
-                : RangeOf(levels.FirstOrDefault(l => l.Level == n)?.Contribution, group) ?? RangeOf(e.Contribution, group)!;
+                : SubjectRanges.AtEditCustom(e.Contribution, levels, group, n)!;
             yield return new(e.Type, range.Min, range.Max, specialist, n);
         }
     }

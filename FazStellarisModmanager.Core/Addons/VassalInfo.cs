@@ -75,8 +75,9 @@ public sealed record ResourceGroupInfo(
     public GroupRangeInfo RangeFor(string preset) => Ranges.TryGetValue(preset, out var range) ? range : OtherRange;
 
     /// <summary>
-    /// The range at specialist <paramref name="level"/> (1 to 3; others are clamped): level I's, with the modifiers that name the preset and
-    /// "specialist_tier = level" applied after it in file order. A preset without such modifiers has the same range at every level.
+    /// The range at specialist <paramref name="level"/> (1 to 3; others are clamped): the modifiers that name the preset, the plain ones and
+    /// those with "specialist_tier = level", applied together in file order, the last match winning. A preset without tier modifiers has the
+    /// same range at every level.
     /// </summary>
     public GroupRangeInfo RangeFor(string preset, int level) =>
         Math.Clamp(level, 1, 3) is var n && n >= 2 && TierRanges?.GetValueOrDefault(preset) is { } tiers && n - 2 < tiers.Count

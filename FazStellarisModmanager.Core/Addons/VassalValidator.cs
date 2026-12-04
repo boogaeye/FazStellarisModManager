@@ -137,7 +137,7 @@ public static class VassalValidator
                 LeftOutGroups(level.Contribution, groups, groupOk, catalog, typeEditIssues[i], $"Level {level.Level}: ");
         }
 
-        for (var i = 0; i < types.Count; i++) typeIssues[i].AddRange(TypeWarnings(types[i], techs));
+        for (var i = 0; i < types.Count; i++) typeIssues[i].AddRange(TypeWarnings(types[i], groups, catalog, techs));
         for (var i = 0; i < typeEdits.Count; i++)
         {
             typeEditIssues[i].AddRange(TypeEditWarnings(typeEdits[i], catalog));
@@ -280,14 +280,14 @@ public static class VassalValidator
     static void LevelEditErrors(TypeEdit e, IReadOnlyList<ResourceGroup> groups, VassalCatalog c, List<VassalIssue> issues)
     {
         const string field = nameof(TypeEdit.Levels);
-        if ((e.Levels?.Count ?? 0) == 0 || c.FindPreset(e.Type) is not { } preset) return;
+        if (!SubjectRanges.HasLevelRanges(e.Levels) || c.FindPreset(e.Type) is not { } preset) return;
         if (preset.Specialist is not { } key || c.FindSpecialist(key) is not { } specialist)
         {
             issues.Add(Error(field, $"{preset.Name} has no specialist, so it has no levels."));
             return;
         }
         var seen = new HashSet<int>();
-        foreach (var level in e.Levels!)
+        foreach (var level in e.Levels!.Where(l => l.Contribution is { Count: > 0 }))
         {
             if (level.Level is not (2 or 3))
                 issues.Add(Error(field, $"Level {level.Level} isn't 2 or 3, the levels that can have their own range."));
@@ -358,7 +358,7 @@ public static class VassalValidator
         const string field = "Contribution";
         foreach (var r in ranges ?? [])
         {
-            var name = c.FindGroup(r.Group)?.Name ?? groups.Where(g => SameKey(g.Key, r.Group)).Select(Label).FirstOrDefault();
+            var name = GroupName(r.Group, groups, c);
             if (name is null)
                 issues.Add(Error(field, $"{prefix}Unknown resource group '{r.Group}'.", r.Group));
             else if (!OnStep(r.Min) || !OnStep(r.Max) || (checkDefault && !OnStep(r.Default)))
@@ -448,7 +448,7 @@ public static class VassalValidator
         }
     }
 
-    static IEnumerable<VassalIssue> TypeWarnings(SubjectType t, TechAddonCatalog techs)
+    static IEnumerable<VassalIssue> TypeWarnings(SubjectType t, IReadOnlyList<ResourceGroup> groups, VassalCatalog c, TechAddonCatalog techs)
     {
         if ((t.Contribution?.Count ?? 0) == 0)
             yield return Warning(nameof(SubjectType.Contribution), "The type allows no resource group, so its agreements have no contribution.");
@@ -463,6 +463,13 @@ public static class VassalValidator
         }
         if (steps.All(s => (s.Subject?.Count ?? 0) + (s.Overlord?.Count ?? 0) == 0))
             yield return Warning(nameof(SubjectType.Levels), "The levels have no bonuses, so they only change the Contribution ranges.");
+
+        // A level I range of 0 to 0 doesn't allow the group at any level, so the later levels' ranges for it aren't built.
+        for (var i = 1; i < steps.Count; i++)
+            foreach (var r in steps[i].Contribution ?? [])
+                if ((t.Contribution ?? []).FirstOrDefault(s => SameKey(s.Group, r.Group)) is { } start && SubjectRanges.IsNotAllowed(start))
+                    yield return Warning(nameof(SubjectType.Contribution),
+                        $"Level {Roman(i + 1)}: the range for {GroupName(r.Group, groups, c) ?? r.Group} is ignored because level I doesn't allow the group.", r.Group);
 
         // Agreements start at level I's value, whatever later levels allow.
         foreach (var start in t.Contribution ?? [])
@@ -487,7 +494,7 @@ public static class VassalValidator
 
     static IEnumerable<VassalIssue> TypeEditWarnings(TypeEdit e, VassalCatalog c)
     {
-        if (c.FindPreset(e.Type) is null || (e.Levels?.Count ?? 0) > 0) yield break;
+        if (c.FindPreset(e.Type) is null || SubjectRanges.HasLevelRanges(e.Levels)) yield break;
         foreach (var r in e.Contribution ?? [])
             if (c.FindGroup(r.Group) is { } g && g.RangeFor(e.Type).Tiered)
                 yield return Warning(nameof(TypeEdit.Contribution),
@@ -499,7 +506,8 @@ public static class VassalValidator
     // level II range of -75% to -45%), and the editor stores the game's values for the groups the user didn't touch.
     static IEnumerable<VassalIssue> TypeEditLevelWarnings(TypeEdit e, VassalCatalog c)
     {
-        if ((e.Levels?.Count ?? 0) == 0 || c.FindPreset(e.Type) is not { Specialist: { } key } preset || c.FindSpecialist(key) is not { } specialist) yield break;
+        if (!SubjectRanges.HasLevelRanges(e.Levels) || c.FindPreset(e.Type) is not { Specialist: { } key } preset || c.FindSpecialist(key) is not { } specialist)
+            yield break;
         foreach (var start in e.Contribution ?? [])
         {
             if (c.FindGroup(start.Group) is not { } group) continue;
@@ -550,6 +558,10 @@ public static class VassalValidator
     }
 
     static string Label(ResourceGroup g) => string.IsNullOrWhiteSpace(g.Name) ? g.Key : g.Name;
+
+    // A built-in group's name, else a custom group's label; null for an unknown group.
+    static string? GroupName(string key, IReadOnlyList<ResourceGroup> groups, VassalCatalog c) =>
+        c.FindGroup(key)?.Name ?? groups.Where(g => SameKey(g.Key, key)).Select(Label).FirstOrDefault();
 
     static VassalIssue Error(string field, string message, string? group = null) => new(TechIssueLevel.Error, field, message, group);
 

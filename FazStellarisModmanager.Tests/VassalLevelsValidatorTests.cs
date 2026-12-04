@@ -234,6 +234,19 @@ public class VassalLevelsValidatorTests
     }
 
     [Fact]
+    public void Level_ranges_for_a_group_level_one_gives_0_to_0_are_ignored_with_a_warning()
+    {
+        // Level II of the type has a range for Basic, which level I doesn't allow.
+        var type = Mining() with { Contribution = [new GroupRange(Basic, 0, 0), new GroupRange(Strategic, 0, 0.5)] };
+
+        AssertWarning(type, "Contribution", "Level II: the range for Basic is ignored because level I doesn't allow the group.");
+        Assert.Equal(Basic, Assert.Single(Of(type), i => i.Message.Contains("is ignored")).Group);
+        // A group level I has no range for at all is still an error.
+        AssertError(WithStep(Mining(), 1, s => s with { Contribution = [new GroupRange(Strategic, 0, 0.5)] }), "Contribution",
+            "isn't one of the resource groups level I allows", Strategic);
+    }
+
+    [Fact]
     public void The_default_of_a_levels_range_is_ignored()
     {
         Assert.Empty(Of(WithStep(Mining(), 1, s => s with { Contribution = [new GroupRange(Basic, 0.3, 0.6, 0.9)] })));
@@ -332,13 +345,24 @@ public class VassalLevelsValidatorTests
         Assert.Empty(Of(Edit("preset_bulwark", new LevelRanges(3, []))));
     }
 
+    // A level entry with a range (one without counts as none: see A_level_entry_without_ranges_counts_as_none).
+    static LevelRanges At(int level) => new(level, [new GroupRange(Basic, -0.3, 0.6)]);
+
     [Fact]
     public void Levels_on_a_preset_without_a_specialist_are_an_error()
     {
-        AssertError(Edit("preset_vassal", new LevelRanges(2, [])), "has no specialist");
-        AssertError(Edit("preset_plain", new LevelRanges(2, [])), "has no specialist");
+        AssertError(Edit("preset_vassal", At(2)), "has no specialist");
+        AssertError(Edit("preset_plain", At(2)), "has no specialist");
         // The specialist exists as a term value, but no specialist type defines its levels.
-        AssertError(Edit("preset_guard", new LevelRanges(2, [])), "has no specialist");
+        AssertError(Edit("preset_guard", At(2)), "has no specialist");
+    }
+
+    [Fact]
+    public void A_level_entry_without_ranges_counts_as_none()
+    {
+        Assert.Empty(Of(Edit("preset_vassal", new LevelRanges(2, []))));
+        Assert.Empty(Of(Edit("preset_bulwark", new LevelRanges(4, []), new LevelRanges(2, []), new LevelRanges(2, []))));
+        Assert.Empty(Of(Edit("preset_scholarium", new LevelRanges(3, []))));
     }
 
     [Theory]
@@ -348,19 +372,19 @@ public class VassalLevelsValidatorTests
     [InlineData(-2)]
     public void A_level_must_be_two_or_three(int level)
     {
-        AssertError(Edit("preset_bulwark", new LevelRanges(level, [])), $"Level {level} isn't 2 or 3");
+        AssertError(Edit("preset_bulwark", At(level)), $"Level {level} isn't 2 or 3");
     }
 
     [Fact]
     public void A_level_above_the_specialists_level_count_is_an_error()
     {
-        AssertError(Edit("preset_scholarium", new LevelRanges(3, [])), "Level 3 is above the 2 levels of specialist_scholarium");
+        AssertError(Edit("preset_scholarium", At(3)), "Level 3 is above the 2 levels of specialist_scholarium");
     }
 
     [Fact]
     public void A_level_listed_twice_is_an_error()
     {
-        AssertError(Edit("preset_bulwark", new LevelRanges(2, []), new LevelRanges(2, [])), "Level 2 is listed twice");
+        AssertError(Edit("preset_bulwark", At(2), At(2)), "Level 2 is listed twice");
     }
 
     [Fact]

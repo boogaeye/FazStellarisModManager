@@ -49,6 +49,42 @@ public class SubjectRangesTests
     }
 
     [Fact]
+    public void A_level_one_range_of_0_to_0_is_not_allowed_at_any_level_whatever_the_later_entries()
+    {
+        GroupRange[] first = [new(Basic, 0, 0)];
+        var steps = Steps(null, [new GroupRange(Basic, 0.3, 0.75)], [new GroupRange(Basic, 0.1, 0.5)]);
+
+        Assert.Equal(new GroupRange(Basic, 0, 0), SubjectRanges.At(first, steps, Basic, 2));
+        Assert.Equal(new GroupRange(Basic, 0, 0), SubjectRanges.At(first, steps, Basic, 3));
+        Assert.True(SubjectRanges.IsNotAllowed(first[0]));
+        Assert.True(SubjectRanges.IsNotAllowed(new GroupRange(Basic, -0.0000001, 0.0000001)));
+        Assert.False(SubjectRanges.IsNotAllowed(new GroupRange(Basic, 0, 0.05)));
+    }
+
+    [Fact]
+    public void A_custom_group_in_a_change_to_a_game_specialist_takes_the_levels_entry_else_level_ones()
+    {
+        GroupRange[] first = [new(Rare, 0, 0.1, 0.05)];
+        LevelRanges[] levels = [new(3, [new GroupRange(Rare, 0.05, 0.2)]), new(2, [])];
+
+        Assert.Equal(new GroupRange(Rare, 0, 0.1, 0.05), SubjectRanges.AtEditCustom(first, levels, Rare, 1));
+        Assert.Equal(new GroupRange(Rare, 0, 0.1, 0.05), SubjectRanges.AtEditCustom(first, levels, Rare, 2));
+        Assert.Equal(new GroupRange(Rare, 0.05, 0.2, 0.05), SubjectRanges.AtEditCustom(first, levels, Rare, 3)); // the starting value is level I's
+        // Without a level I range only the level's own.
+        Assert.Equal(new GroupRange(Rare, 0.05, 0.2), SubjectRanges.AtEditCustom(null, levels, Rare, 3));
+        Assert.Null(SubjectRanges.AtEditCustom(null, levels, Rare, 2));
+    }
+
+    [Fact]
+    public void A_level_entry_without_ranges_counts_as_none()
+    {
+        Assert.False(SubjectRanges.HasLevelRanges(null));
+        Assert.False(SubjectRanges.HasLevelRanges([]));
+        Assert.False(SubjectRanges.HasLevelRanges([new LevelRanges(2, []), new LevelRanges(3, null!)]));
+        Assert.True(SubjectRanges.HasLevelRanges([new LevelRanges(2, []), new LevelRanges(3, [new GroupRange(Basic, 0, 0.5)])]));
+    }
+
+    [Fact]
     public void A_group_the_type_does_not_allow_has_no_range()
     {
         var steps = Steps(null, [new GroupRange("resource_subsidies_strategic", 0, 0.5)]);

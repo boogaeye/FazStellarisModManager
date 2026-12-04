@@ -392,7 +392,7 @@
             var typeEdit = VassalTermsView.TypeEditOf(v, p.Key);
             var changed = typeEdit is not null;
             var levelCount = VassalTermsView.SpecialistLevels(p, catalog);
-            var editLevels = typeEdit?.Levels is { Count: > 0 };
+            var editLevels = SubjectRanges.HasLevelRanges(typeEdit?.Levels);
             <div class="card" @key="(1, p.Key, inputsVersion)">
                 <div class="vhead">
                     @SubjectIcon(p.Icon, "vhi")
@@ -935,6 +935,8 @@ else
         var editable = !ReadOnly && (builtInType || allowed) && !unseen;
         var bad = issues.Any(i => i.Level == TechIssueLevel.Error && Same(i.Group, g.Key));
         var changed = builtInType && row.Entry is not null;
+        // A change can also hold level ranges for the group (left from a specialist the type no longer has): the reset takes them out too.
+        var resettable = builtInType && !ReadOnly && (row.Entry is not null || VassalTermsView.HasTypeEntry(VassalTermsView.Vassal(Settings), preset!, g.Key));
         var minOnTop = shown.Min >= shown.Max && shown.Min > 0;
         return @<div class="crow @(allowed && !unseen ? "" : "off") @(bad ? "bad" : "")">
             @GroupColumn(row, custom, builtInType, levels: false)
@@ -958,7 +960,13 @@ else
             <div class="nums">
                 @if (unseen)
                 {
-                    <span>not shown for this type</span>
+                    <span>
+                        not shown for this type
+                        @if (resettable)
+                        {
+                            <button class="reset" title="Take its ranges out of the change" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
+                        }
+                    </span>
                 }
                 else
                 {
@@ -982,7 +990,7 @@ else
                         {
                             <span class="tag t-lock" title="The game's range also depends on other conditions, such as the specialist tier">tier</span>
                         }
-                        @if (!ReadOnly && row.Entry is not null)
+                        @if (resettable)
                         {
                             <button class="reset" title="Back to the game's range and default" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
                         }

@@ -27,8 +27,9 @@ public static class AddonSettingsStore
     /// Without "key": null and blank keys, which a hand-edited file or a session host can send; neither means anything. The same goes for
     /// null techs and null items in a tech's lists; a tech's null texts become empty (which the validator reports). Vassal terms are cleaned
     /// the same way: null types, groups, edits, ranges and list items are dropped, null texts become empty, and terms with a null or blank
-    /// key or a null value are dropped. The same goes for a type's bonuses and levels and a type change's level ranges; levels whose steps are all
-    /// null stay on with no steps, which the validator reports.
+    /// key or a null value are dropped. The same goes for a type's bonuses and levels and a type change's level ranges, and a type change's level
+    /// entries left without ranges are dropped too (they count as none: see SubjectRanges.HasLevelRanges); levels whose steps are all null stay
+    /// on with no steps, which the validator reports.
     /// </summary>
     internal static AddonSettings Clean(AddonSettings s)
     {
@@ -56,7 +57,9 @@ public static class AddonSettingsStore
                         {
                             Type = e.Type ?? "",
                             Contribution = Ranges(e.Contribution) ?? [],
-                            Levels = Kept(e.Levels?.Where(l => (LevelRanges?)l is not null).Select(l => l with { Contribution = Ranges(l.Contribution) ?? [] })),
+                            Levels = Kept(e.Levels?.Where(l => (LevelRanges?)l is not null)
+                                .Select(l => l with { Contribution = Ranges(l.Contribution) ?? [] })
+                                .Where(l => l.Contribution.Count > 0)),
                         })),
                     Groups = Kept(vassal.Groups?.Where(g => (ResourceGroup?)g is not null).Select(Clean)),
                     BaseGroupEdits = Kept(vassal.BaseGroupEdits?.Where(e => (GroupEdit?)e is not null)

@@ -569,6 +569,24 @@ public class AddonBuilderVassalLevelsTests
         Assert.Null(output.Get(AddonBuilder.VassalTermsPath));
     }
 
+    [Fact]
+    public void A_group_level_I_gives_0_to_0_gets_its_one_line_whatever_its_later_levels_say()
+    {
+        var hive = Hive with
+        {
+            Contribution = [new(Basic, 0, 0), new(Strategic, 0, 0.3)],
+            Levels = Hive.Levels! with { Steps = [new(), new(2.5, Subject: [new("ship_speed_mult", 0.1)], Contribution: [new(Basic, 0.3, 0.75)])] },
+        };
+
+        var values = Text(Build(new VassalTermsSettings(Types: [hive])), VassalFixture.ValuesFile);
+
+        var basic = values[values.IndexOf("resource_subsidies_basic = {", StringComparison.Ordinal)..values.IndexOf("resource_subsidies_advanced = {", StringComparison.Ordinal)];
+        Assert.Equal(2, Count(basic, "modifier = { set = 0 agreement_preset = preset_faz_hive_ward } # Faz Addons"));
+        Assert.DoesNotContain("specialist_faz_hive_ward", basic);
+        // Another group still gets its level lines.
+        Assert.Contains("modifier = { set = 0.3 agreement_preset = preset_faz_hive_ward has_active_specialization = specialist_faz_hive_ward specialist_tier = 2 } # Faz Addons", values);
+    }
+
     // ---- The game's Bulwark with level ranges. Groups with a level I range get a line for every later level after it, as SubjectRanges.AtEdit
     // says: in the tiered group its own ranges at levels II and III; in the OR-tiered group its own at level II and the game's at level III;
     // in the custom Rare group its level I range at level II (the group has no levels of its own) and its own at level III. Basic, without a
