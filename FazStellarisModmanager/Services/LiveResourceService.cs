@@ -18,41 +18,49 @@ public sealed class LiveResourceService(ModManagerService manager)
 {
     readonly object _gate = new();
     volatile ResourceCatalog _current = ResourceCatalog.Empty;
-    string? _key;
+    string? _key; // only touched by the running refresh, and only one runs at a time
     bool _running;
 
     public ResourceCatalog Current => _current;
 
     public event Action? Changed;
 
-    /// <summary>Starts a background load when the content paths differ from the last load's and none is running.</summary>
+    /// <summary>
+    /// Returns at once. In the background, works out the content paths and loads the catalog when they differ from the last load's.
+    /// Does nothing while a refresh is running.
+    /// </summary>
     public void EnsureLoaded()
     {
-        List<(string Name, string Path, bool IsBase)> paths;
-        string key;
         lock (_gate)
         {
             if (_running) return;
-            if (manager.Library.Count == 0) manager.RefreshLibrary();
-            paths = LiveContentPaths.For(manager);
-            key = string.Join("|", paths.Select(p => p.Path));
-            if (key == _key) return;
-            _key = key; // set up front, so a failed load is not retried until the paths change
             _running = true;
         }
-        Task.Run(() =>
+        Task.Run(Refresh);
+    }
+
+    void Refresh()
+    {
+        var changed = false;
+        try
         {
-            try
+            if (manager.Library.Count == 0) manager.RefreshLibrary();
+            var paths = LiveContentPaths.For(manager);
+            var key = string.Join("|", paths.Select(p => p.Path));
+            if (key != _key)
             {
+                _key = key; // set up front, so a failed load is not retried until the paths change
                 _current = Load(paths);
-                Changed?.Invoke();
+                changed = true;
             }
-            catch (Exception) { /* keep the previous catalog */ }
-            finally
-            {
-                lock (_gate) _running = false;
-            }
-        });
+        }
+        catch (Exception) { /* keep the previous catalog */ }
+        finally
+        {
+            lock (_gate) _running = false;
+        }
+        // Outside the try: a throwing subscriber is not a failed load.
+        if (changed) Changed?.Invoke();
     }
 
     ResourceCatalog Load(List<(string Name, string Path, bool IsBase)> paths)
