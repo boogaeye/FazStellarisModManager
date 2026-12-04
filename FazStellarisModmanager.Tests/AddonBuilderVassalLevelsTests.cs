@@ -16,6 +16,7 @@ public class AddonBuilderVassalLevelsTests
     const string Strategic = AddonBuilderVassalTests.Strategic;
     const string Rare = AddonBuilderVassalTests.Rare;
     const string Tiers = "resource_subsidies_tiers";
+    const string OrTiers = "resource_subsidies_or_tiers";
 
     // The large Prospectorium sprite (the specialist fixture lacks it), and the variants of the two ethics the example likes and dislikes.
     const string MoreSprites = """
@@ -465,6 +466,33 @@ public class AddonBuilderVassalLevelsTests
         Assert.DoesNotContain("specialist_tier = 2 } # Faz Addons", Text(output, VassalFixture.ValuesFile));
     }
 
+    [Fact]
+    public void The_extra_terms_text_is_only_given_for_a_side_with_bonuses()
+    {
+        var overlordOnly = Ward with { SubjectBonuses = null };
+        var subjectOnly = Ward with { Key = "preset_faz_war_tithe", Name = "War Tithe", OverlordBonuses = null };
+
+        var output = Build(new VassalTermsSettings(Types: [overlordOnly, subjectOnly]));
+
+        Assert.Equal(MarketFixture.LfText("""
+            faz_conditions_war_ward = {
+            	term = faz_subject_conditions
+            	possible = { agreement_preset = preset_faz_war_ward }
+            	unique_owner_modifier = { country_naval_cap_add = 10 }
+            	extra_term_text_overlord = faz_conditions_war_ward_text
+            }
+
+            faz_conditions_war_tithe = {
+            	term = faz_subject_conditions
+            	possible = { agreement_preset = preset_faz_war_tithe }
+            	target_modifier = { army_damage_mult = 0.15 }
+            	extra_term_text_subject = faz_conditions_war_tithe_text
+            }
+            """) + Lf, Text(output, AddonBuilder.VassalGroupsPath));
+        Assert.Equal(AddonBuilder.VassalText(overlordOnly, Files, Techs).Conditions + Lf + AddonBuilder.VassalText(subjectOnly, Files, Techs).Conditions,
+            Text(output, AddonBuilder.VassalGroupsPath));
+    }
+
     // ---- A type with levels only: liked by gestalts (no variants), disliked by none, two levels, bonuses at level II only, no level ranges.
 
     static readonly SubjectType Hive = new("preset_faz_hive_ward", "Hive Ward", "Minds in step.", "", "GFX_diplomacy_status_is_vassal", "preset_vassal",
@@ -541,19 +569,21 @@ public class AddonBuilderVassalLevelsTests
         Assert.Null(output.Get(AddonBuilder.VassalTermsPath));
     }
 
-    // ---- The game's Bulwark with level ranges: in its tiered group after its level I range, in Basic (no level I range) at the end, and in
-    // the custom Rare group. Levels are listed out of order on purpose.
+    // ---- The game's Bulwark with level ranges. Groups with a level I range get a line for every later level after it, as SubjectRanges.AtEdit
+    // says: in the tiered group its own ranges at levels II and III; in the OR-tiered group its own at level II and the game's at level III;
+    // in the custom Rare group its level I range at level II (the group has no levels of its own) and its own at level III. Basic, without a
+    // level I range, only gets the level II line, at the end. Levels are listed out of order on purpose.
 
-    static readonly TypeEdit BulwarkEdit = new("preset_bulwark", [new(Tiers, -0.6, -0.15, -0.3), new(Rare, 0, 0.1)],
+    static readonly TypeEdit BulwarkEdit = new("preset_bulwark", [new(Tiers, -0.6, -0.15, -0.3), new(OrTiers, -0.75, 0.5), new(Rare, 0, 0.1)],
     [
         new(3, [new(Tiers, -0.75, -0.45), new(Rare, 0.05, 0.2)]),
-        new(2, [new(Tiers, -0.6, -0.3), new(Basic, -0.75, -0.45)]),
+        new(2, [new(Tiers, -0.6, -0.3), new(OrTiers, 0.2, 0.6), new(Basic, -0.75, -0.45)]),
     ]);
 
     static VassalTermsSettings BulwarkSettings() => new(Types: [Hive], BaseTypeEdits: [BulwarkEdit], Groups: [RareGroup with { ShownFor = null }]);
 
     [Fact]
-    public void A_change_to_the_games_bulwark_with_levels_writes_one_line_per_level_range_it_has()
+    public void A_change_to_the_games_bulwark_with_levels_writes_its_effective_range_at_every_level_after_a_level_I_line()
     {
         var output = Build(BulwarkSettings());
 
@@ -594,9 +624,15 @@ public class AddonBuilderVassalLevelsTests
             			}
             			specialist_tier = 3
             		}
+            		modifier = { set = -0.75 agreement_preset = preset_bulwark } # Faz Addons
+            		modifier = { set = 0.2 agreement_preset = preset_bulwark has_active_specialization = specialist_bulwark specialist_tier = 2 } # Faz Addons
+            		modifier = { set = 0.1 agreement_preset = preset_bulwark has_active_specialization = specialist_bulwark specialist_tier = 3 } # Faz Addons
             		modifier = { set = 0 agreement_preset = preset_faz_hive_ward } # Faz Addons
             	}
             	resource_max = { # Faz Addons
+            		modifier = { set = 0.5 agreement_preset = preset_bulwark } # Faz Addons
+            		modifier = { set = 0.6 agreement_preset = preset_bulwark has_active_specialization = specialist_bulwark specialist_tier = 2 } # Faz Addons
+            		modifier = { set = 0.75 agreement_preset = preset_bulwark has_active_specialization = specialist_bulwark specialist_tier = 3 } # Faz Addons
             		modifier = { set = 0 agreement_preset = preset_faz_hive_ward } # Faz Addons
             	} # Faz Addons
             }
@@ -685,11 +721,13 @@ public class AddonBuilderVassalLevelsTests
             	resource_min = {
             		base = 0
             		modifier = { set = 0 agreement_preset = preset_bulwark }
+            		modifier = { set = 0 agreement_preset = preset_bulwark has_active_specialization = specialist_bulwark specialist_tier = 2 }
             		modifier = { set = 0.05 agreement_preset = preset_bulwark has_active_specialization = specialist_bulwark specialist_tier = 3 }
             	}
             	resource_max = {
             		base = 0
             		modifier = { set = 0.1 agreement_preset = preset_bulwark }
+            		modifier = { set = 0.1 agreement_preset = preset_bulwark has_active_specialization = specialist_bulwark specialist_tier = 2 }
             		modifier = { set = 0.2 agreement_preset = preset_bulwark has_active_specialization = specialist_bulwark specialist_tier = 3 }
             	}
             }

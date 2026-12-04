@@ -72,7 +72,8 @@ public static partial class AddonBuilder
     }
 
     // The bonuses as the game's own hidden term values give them: the subject's always, the overlord's once per subject (owner_modifier) or
-    // once whatever the number of subjects (unique_owner_modifier), each block only with bonuses, all listed in the Extra terms panel.
+    // once whatever the number of subjects (unique_owner_modifier), each block only with bonuses, listed in the Extra terms panel of each side
+    // that has some.
     static string ConditionsBlock(SubjectType t)
     {
         var key = VassalValidator.ConditionsKey(t.Key);
@@ -85,8 +86,8 @@ public static partial class AddonBuilder
             ("unique_owner_modifier", overlord.Where(b => b.Once).ToList()),
         })
             if (bonuses.Count > 0) lines.Add(name + " = " + Modifiers(bonuses));
-        lines.Add("extra_term_text_subject = " + key + "_text");
-        lines.Add("extra_term_text_overlord = " + key + "_text");
+        if (t.SubjectBonuses is { Count: > 0 }) lines.Add("extra_term_text_subject = " + key + "_text");
+        if (overlord.Count > 0) lines.Add("extra_term_text_overlord = " + key + "_text");
         return Block(key, lines);
     }
 
@@ -208,14 +209,15 @@ public static partial class AddonBuilder
     /// <summary>
     /// The range lines of a group, in the order Faz Addons writes them (the last matching one wins in game):
     /// <list type="bullet">
-    /// <item>each built-in type change with a level I range for the group: that range, then a line for each of its level ranges for the group,
-    /// in level order, at that level of the game's specialist. A level without one gets no line, so the level I line, coming after the game's
-    /// own lines, applies at that level too;</item>
+    /// <item>each built-in type change with a level I range for the group: that range, then a line for every later level of the game's
+    /// specialist with the change's effective range there (see <see cref="EditLevelRanges"/>), as the level I line, coming after the game's own
+    /// lines, would otherwise win at those levels too;</item>
     /// <item>each custom type: its level I range, then for a type with levels a line for every later level with that level's effective range
     /// (see <see cref="SubjectRanges.At(IReadOnlyList{GroupRange}, IReadOnlyList{SubjectLevel}, string, int)"/>), even one equal to the
     /// level before, so it doesn't matter whether specialist_tier means that level or that level and up. A type without a range for the group
     /// gets one 0 to 0 line when <paramref name="notAllowedWithoutRange"/>, else none (the group's base applies to it);</item>
-    /// <item>last, the level ranges of built-in type changes without a level I range for the group, where they still win at their level.</item>
+    /// <item>last, the level ranges of built-in type changes without a level I range for the group (only the levels they have), where they
+    /// still win at their level.</item>
     /// </list>
     /// </summary>
     static List<TypeRange> TypeRanges(string group, VassalBuild build, VassalCatalog catalog, bool notAllowedWithoutRange)
@@ -224,13 +226,12 @@ public static partial class AddonBuilder
         var last = new List<TypeRange>();
         foreach (var e in build.TypeEdits)
         {
-            var levels = EditLevelRanges(e, group, catalog);
             if (RangeOf(e.Contribution, group) is { } r)
             {
                 ranges.Add(new(e.Type, r.Min, r.Max));
-                ranges.AddRange(levels);
+                ranges.AddRange(EditLevelRanges(e, group, catalog, everyLevel: true));
             }
-            else last.AddRange(levels);
+            else last.AddRange(EditLevelRanges(e, group, catalog, everyLevel: false));
         }
         foreach (var t in build.Types)
         {
@@ -248,13 +249,30 @@ public static partial class AddonBuilder
         return ranges;
     }
 
-    // A built-in type change's own ranges for a group at the levels of the preset's specialist, in level order. Only levels with an entry get a
-    // line, so its range there is the entry.
-    static IEnumerable<TypeRange> EditLevelRanges(TypeEdit e, string group, VassalCatalog catalog)
+    /// <summary>
+    /// The range lines of a built-in type change with levels (none without) for a group, at the levels of the preset's specialist, in level
+    /// order. With <paramref name="everyLevel"/> (the change has a level I line for the group), every level from II to the specialist's count
+    /// gets its effective range: the change's entry for that level, else the game's range there (<see cref="SubjectRanges.AtEdit"/>), or in a
+    /// custom group, which has no levels in the game, the change's level I range. Otherwise only the levels with an entry get a line.
+    /// </summary>
+    static IEnumerable<TypeRange> EditLevelRanges(TypeEdit e, string group, VassalCatalog catalog, bool everyLevel)
     {
         if (e.Levels is not { Count: > 0 } levels || catalog.FindPreset(e.Type)?.Specialist is not { } specialist) yield break;
-        foreach (var level in levels.OrderBy(l => l.Level))
-            if (RangeOf(level.Contribution, group) is { } r) yield return new(e.Type, r.Min, r.Max, specialist, level.Level);
+        if (!everyLevel)
+        {
+            foreach (var level in levels.OrderBy(l => l.Level))
+                if (RangeOf(level.Contribution, group) is { } r) yield return new(e.Type, r.Min, r.Max, specialist, level.Level);
+            yield break;
+        }
+        var game = catalog.FindGroup(group);
+        var count = Math.Min(catalog.FindSpecialist(specialist)?.LevelCount ?? 0, SubjectRanges.MaxLevels);
+        for (var n = 2; n <= count; n++)
+        {
+            var range = game is not null
+                ? SubjectRanges.AtEdit(e.Contribution, levels, game, e.Type, n)
+                : RangeOf(levels.FirstOrDefault(l => l.Level == n)?.Contribution, group) ?? RangeOf(e.Contribution, group)!;
+            yield return new(e.Type, range.Min, range.Max, specialist, n);
+        }
     }
 
     static GroupRange? RangeOf(IReadOnlyList<GroupRange>? ranges, string group) => (ranges ?? []).FirstOrDefault(r => SameKey(r.Group, group));
