@@ -547,6 +547,13 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .tog .d { font-size: .78rem; color: var(--muted); line-height: 1.35; }
 .tog .st { font-size: .75rem; color: var(--muted); margin-top: 3px; }
 .tog .st.ok { color: var(--ok); }
+.stream-panel .seg-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0 11px 4px 55px; }
+.stream-panel .seg-wrap .d { font-size: .78rem; color: var(--muted); line-height: 1.35; }
+.stream-panel .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; margin-top: 7px; }
+.stream-panel .seg button { padding: 4px 10px; font: inherit; font-size: .78rem; color: var(--muted); background: var(--bg); border: 0; border-right: 1px solid var(--border); border-radius: 0; }
+.stream-panel .seg button:last-child { border-right: 0; }
+.stream-panel .seg button.on { background: #173049; color: #fff; }
+.stream-panel .seg button:disabled { opacity: .5; cursor: default; }
 
 .cmp-card { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 12px; min-width: 0; }
 .cmp-card.empty { color: var(--muted); padding: 2rem 1rem; text-align: center; }

@@ -100,6 +100,7 @@
                             <span class="muted">Host streams:</span>
                             <span class="pill @(streams.LiveGame ? "" : "off")">@(streams.LiveGame ? "live game ✓" : "live game off")</span>
                             <span class="pill @(streams.Technology ? "" : "off")">@(streams.Technology ? "technology ✓" : "technology off")</span>
+                            <span class="pill @(streams.Resources ? "" : "off")">@SessionView.ResourcePill(streams)</span>
                         </div>
                     }
                 }
@@ -171,6 +172,24 @@
                                 <span class="st @(streamLive || streamTech ? "ok" : "")">@SessionView.StreamStatus(streamTech, streamLive, Session.LastLiveSentDate, Session.LastLiveSentBytes)</span>
                             </span>
                         </button>
+                        <button class="tog @(streamLive && streamRes ? "on" : "")" role="switch" aria-checked="@(streamLive && streamRes ? "true" : "false")"
+                                disabled="@(!streamLive)" @onclick="ToggleRes">
+                            <span class="sw"></span>
+                            <span class="tog-body">
+                                <b>Resources</b>
+                                <span class="d">Stockpiles and last month's net, modded resources included. Needs Live game.</span>
+                                <span class="st @(streamLive && streamRes ? "ok" : "")">@SessionView.ResourceStatus(streamLive, streamRes, Session.LastLiveSentDate)</span>
+                            </span>
+                        </button>
+                        <div class="seg-wrap">
+                            <span class="seg" role="radiogroup" aria-label="Whose resources to share">
+                                <button type="button" role="radio" aria-checked="@(!streamResEveryone ? "true" : "false")" class="@(!streamResEveryone ? "on" : "")"
+                                        disabled="@(!streamLive || !streamRes)" @onclick="PickResOwn">Each player's own</button>
+                                <button type="button" role="radio" aria-checked="@(streamResEveryone ? "true" : "false")" class="@(streamResEveryone ? "on" : "")"
+                                        disabled="@(!streamLive || !streamRes)" @onclick="PickResEveryone">Everyone's</button>
+                            </span>
+                            <span class="d">Everyone's: players also see the empires they've met, like the scoreboard.</span>
+                        </div>
                     </div>
                 }
             </div>
@@ -363,7 +382,7 @@
     IReadOnlyList<string> addresses = [];
     string? publicAddress;
     string? copied; // the share address just copied, marked "Copied" for a moment
-    bool streamLive, streamTech, streamBusy; // the host's streaming toggles as stored; busy while a change is applied
+    bool streamLive, streamTech, streamRes, streamResEveryone, streamBusy; // the host's streaming toggles as stored; busy while a change is applied
     IJSObjectReference? module;
     readonly CancellationTokenSource lifetime = new();
 
@@ -376,6 +395,7 @@
         joinAddress = settings.RecentHosts is { Count: > 0 } recent ? recent[0] : "";
         joinTab = settings.RecentHosts is { Count: > 0 };
         (streamLive, streamTech) = (settings.StreamLiveGame, settings.StreamTechnology);
+        (streamRes, streamResEveryone) = (settings.StreamResources, settings.StreamResourcesEveryone);
         prevRole = Session.Role;
         if (prevRole == SessionRole.Host) _ = LookUpPublicAddress();
     }
@@ -463,6 +483,31 @@
     Task ToggleLive() => SetStreaming(!streamLive, streamTech);
 
     Task ToggleTech() => streamLive ? Task.CompletedTask : SetStreaming(streamLive, !streamTech);
+
+    Task ToggleRes() => streamLive ? SetResources(!streamRes, streamResEveryone) : Task.CompletedTask;
+
+    Task PickResOwn() => SetResources(streamRes, false);
+
+    Task PickResEveryone() => SetResources(streamRes, true);
+
+    async Task SetResources(bool resources, bool everyone)
+    {
+        if (streamBusy || !streamLive) return;
+        streamBusy = true;
+        (streamRes, streamResEveryone) = (resources, everyone);
+        try
+        {
+            await Session.SetResourceSharingAsync(resources, everyone);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            (status, error) = (ex.Message, true);
+        }
+        finally
+        {
+            streamBusy = false;
+        }
+    }
 
     async Task SetStreaming(bool liveGame, bool technology)
     {

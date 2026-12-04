@@ -95,4 +95,16 @@ public static class SessionView
         if (!on) return "Off";
         return lastSentDate is null ? "On · waiting for the next save" : $"On · last sent {lastSentDate} · {Kb(lastSentBytes)} KB/player";
     }
+
+    /// <summary>The status line of the Resources toggle; resources ride on the live game's save, so they need it.</summary>
+    public static string ResourceStatus(bool liveGame, bool resources, string? lastSentDate)
+    {
+        if (!liveGame) return "Needs Live game";
+        if (!resources) return "Off";
+        return lastSentDate is null ? "On · waiting for the next save" : $"Sent with {lastSentDate}";
+    }
+
+    /// <summary>The client's "Host streams" pill for resources, naming whose resources are shared.</summary>
+    public static string ResourcePill(StreamingState s) =>
+        !s.Resources ? "resources off" : s.EveryoneResources ? "resources: everyone's ✓" : "resources: own ✓";
 }

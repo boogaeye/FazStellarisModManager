@@ -109,4 +109,21 @@ public class SessionViewTests
         Assert.Equal("On · last sent 2387.09.17 · 32 KB/player", SessionView.StreamStatus(true, false, "2387.09.17", 32_000));
         Assert.Equal("Included in live game", SessionView.StreamStatus(true, true, "2387.09.17", 32_000));
     }
+
+    [Fact]
+    public void Resource_status_needs_the_live_game()
+    {
+        Assert.Equal("Needs Live game", SessionView.ResourceStatus(false, true, "2405.02.25"));
+        Assert.Equal("Off", SessionView.ResourceStatus(true, false, null));
+        Assert.Equal("On · waiting for the next save", SessionView.ResourceStatus(true, true, null));
+        Assert.Equal("Sent with 2405.02.25", SessionView.ResourceStatus(true, true, "2405.02.25"));
+    }
+
+    [Fact]
+    public void Resource_pill_names_the_scope()
+    {
+        Assert.Equal("resources: everyone's ✓", SessionView.ResourcePill(new StreamingState(true, true, true, true)));
+        Assert.Equal("resources: own ✓", SessionView.ResourcePill(new StreamingState(true, true, true, false)));
+        Assert.Equal("resources off", SessionView.ResourcePill(new StreamingState(true, true, false, false)));
+    }
 }
