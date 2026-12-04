@@ -422,19 +422,33 @@ public static class VassalTermsView
             .Select(g =>
             {
                 var entry = Entry(edit?.Contribution, g.Key);
-                var (game, tiered) = GameRange(preset, g, catalog);
+                var (game, tiered) = GameRangeOf(preset, g, catalog);
                 return new ContributionRow(g, entry, entry ?? game, game, tiered, g.OfferedTo(preset.Key));
             })
             .ToList();
     }
 
-    // A built-in type's range in a group in the game, on the steps, with the default it starts at kept within; a custom group's base.
-    static (GroupRange Range, bool Tiered) GameRange(PresetInfo preset, VassalGroupRef g, VassalCatalog catalog)
+    /// <summary>
+    /// A built-in type's range in one of the game's groups at a specialist level (1 to 3; level I below), as the game gives it, on the steps
+    /// and ordered, with the contribution the type starts at: its preset's value for the group (else 0), on the steps and within level I's range.
+    /// The editor shows it as the game's (see <see cref="BuiltInRows"/> and <see cref="BuiltInLevelCells"/>).
+    /// </summary>
+    public static GroupRange GameRange(PresetInfo preset, ResourceGroupInfo group, int level = 1)
     {
-        var start = preset.ResourceTerms.LastOrDefault(t => SameKey(t.Group, g.Key))?.Value ?? 0;
-        if (g.Custom || catalog.FindGroup(g.Key) is not { } info) return (Range(g.Key, g.BaseMin, g.BaseMax, start), false);
-        var range = info.RangeFor(preset.Key);
-        return (Range(g.Key, range.Min, range.Max, start), range.Tiered);
+        var first = group.RangeFor(preset.Key);
+        var start = Range(group.Key, first.Min, first.Max, StartValue(preset, group.Key)).Default;
+        var at = level <= 1 ? first : group.RangeFor(preset.Key, level);
+        return Range(group.Key, at.Min, at.Max) with { Default = start };
+    }
+
+    // The contribution a preset starts at in a group, as written (0 when it has none).
+    static double StartValue(PresetInfo preset, string group) => preset.ResourceTerms.LastOrDefault(t => SameKey(t.Group, group))?.Value ?? 0;
+
+    // A built-in type's range in a group in the game (see GameRange), and whether it depends on more; a custom group's base.
+    static (GroupRange Range, bool Tiered) GameRangeOf(PresetInfo preset, VassalGroupRef g, VassalCatalog catalog)
+    {
+        if (g.Custom || catalog.FindGroup(g.Key) is not { } info) return (Range(g.Key, g.BaseMin, g.BaseMax, StartValue(preset, g.Key)), false);
+        return (GameRange(preset, info), info.RangeFor(preset.Key).Tiered);
     }
 
     /// <summary>
@@ -571,8 +585,18 @@ public static class VassalTermsView
     }
 
     /// <summary>Turning the levels off loses something: a level has bonuses, or a level after the first has ranges of its own.</summary>
-    public static bool HasLevelData(SubjectType type) =>
-        (type.Levels?.Steps ?? []).Select((s, i) => (s.Subject?.Count ?? 0) + (s.Overlord?.Count ?? 0) + (i > 0 ? s.Contribution?.Count ?? 0 : 0)).Any(n => n > 0);
+    public static bool HasLevelData(SubjectType type) => (type.Levels?.Steps ?? []).Where(StepHasData).Any();
+
+    /// <summary>
+    /// <see cref="SetLevelCount"/> with <paramref name="count"/> loses something: a level it takes away has bonuses or ranges of its own (see
+    /// <see cref="HasLevelData"/>). Level I always stays.
+    /// </summary>
+    public static bool LosesLevelData(SubjectType type, int count) =>
+        (type.Levels?.Steps ?? []).Where((s, i) => i >= Math.Clamp(count, 1, SubjectRanges.MaxLevels) && StepHasData(s, i)).Any();
+
+    // A level (index 0 is level I) has bonuses, or (after level I, whose ranges are the type's own) ranges of its own.
+    static bool StepHasData(SubjectLevel step, int index) =>
+        (step.Subject?.Count ?? 0) + (step.Overlord?.Count ?? 0) + (index > 0 ? step.Contribution?.Count ?? 0 : 0) > 0;
 
     /// <summary>
     /// The custom type with 1 to <see cref="SubjectRanges.MaxLevels"/> levels: levels added get <see cref="DefaultYears"/>, levels taken away go
@@ -665,7 +689,7 @@ public static class VassalTermsView
         var cells = new List<LevelCell> { new(1, row.Shown, row.Entry is not null, row.Game) };
         for (var n = 2; n <= SpecialistLevels(preset, catalog); n++)
         {
-            var game = GameAt(row, info, preset.Key, n);
+            var game = GameAt(row, info, preset, n);
             var own = withLevels ? Entry(edit!.Levels!.FirstOrDefault(l => l.Level == n)?.Contribution, row.Group.Key) : null;
             var range = own is not null ? row.Shown with { Min = own.Min, Max = own.Max }
                 : row.Entry is not null && !(withLevels && info is not null) ? row.Shown
@@ -675,12 +699,9 @@ public static class VassalTermsView
         return cells;
     }
 
-    // The game's range of a group at a specialist level, on the steps, with level I's starting value; a custom group's base.
-    static GroupRange GameAt(ContributionRow row, ResourceGroupInfo? info, string preset, int level)
-    {
-        var (min, max) = info is null ? (row.Group.BaseMin, row.Group.BaseMax) : (info.RangeFor(preset, level).Min, info.RangeFor(preset, level).Max);
-        return new GroupRange(row.Group.Key, Snap(Math.Min(min, max)), Snap(Math.Max(min, max)), row.Shown.Default);
-    }
+    // The game's range of a group at a specialist level (see GameRange), with level I's starting value as the row has it; a custom group's base.
+    static GroupRange GameAt(ContributionRow row, ResourceGroupInfo? info, PresetInfo preset, int level) =>
+        (info is null ? Range(row.Group.Key, row.Group.BaseMin, row.Group.BaseMax) : GameRange(preset, info, level)) with { Default = row.Shown.Default };
 
     /// <summary>
     /// A built-in type's range for a group at a level edited, starting from the one shown (see <see cref="BuiltInLevelCells"/>). For a specialist

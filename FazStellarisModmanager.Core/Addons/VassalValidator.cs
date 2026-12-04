@@ -494,21 +494,29 @@ public static class VassalValidator
                     $"{g.Name}: the game's range for this type depends on more, such as the specialist tier; your range applies at every specialist tier.", r.Group);
     }
 
-    // Agreements start at the edit's level I value, whatever the later levels allow (the game's own range where the edit has no entry).
+    // Agreements start at the edit's level I value, whatever the later levels allow (the game's own range where the edit has no entry). Not
+    // at a level where both the starting value and the range are the game's: the game's own data is that way (Bulwark starts at -30% with a
+    // level II range of -75% to -45%), and the editor stores the game's values for the groups the user didn't touch.
     static IEnumerable<VassalIssue> TypeEditLevelWarnings(TypeEdit e, VassalCatalog c)
     {
-        if ((e.Levels?.Count ?? 0) == 0 || c.FindPreset(e.Type) is not { Specialist: { } key } || c.FindSpecialist(key) is not { } specialist) yield break;
+        if ((e.Levels?.Count ?? 0) == 0 || c.FindPreset(e.Type) is not { Specialist: { } key } preset || c.FindSpecialist(key) is not { } specialist) yield break;
         foreach (var start in e.Contribution ?? [])
         {
             if (c.FindGroup(start.Group) is not { } group) continue;
+            var gameStart = Math.Abs(start.Default - VassalTermsView.GameRange(preset, group).Default) < Tolerance;
             for (var level = 2; level <= Math.Min(specialist.LevelCount, MaxLevels); level++)
             {
                 var range = SubjectRanges.AtEdit(e.Contribution, e.Levels, group, e.Type, level);
-                if (start.Default < range.Min - Tolerance || start.Default > range.Max + Tolerance)
-                    yield return Warning(nameof(TypeEdit.Contribution), $"At level {level} the starting value {Percent(start.Default)} is outside the allowed range.", start.Group);
+                if (start.Default >= range.Min - Tolerance && start.Default <= range.Max + Tolerance) continue;
+                if (gameStart && SameSpan(range, VassalTermsView.GameRange(preset, group, level))) continue;
+                yield return Warning(nameof(TypeEdit.Contribution), $"At level {level} the starting value {Percent(start.Default)} is outside the allowed range.", start.Group);
             }
         }
     }
+
+    // The same range whichever way round its ends are written.
+    static bool SameSpan(GroupRange a, GroupRange b) =>
+        Math.Abs(Math.Min(a.Min, a.Max) - Math.Min(b.Min, b.Max)) < Tolerance && Math.Abs(Math.Max(a.Min, a.Max) - Math.Max(b.Min, b.Max)) < Tolerance;
 
     static IEnumerable<VassalIssue> GroupWarnings(IReadOnlyList<string>? resources, double? weight)
     {

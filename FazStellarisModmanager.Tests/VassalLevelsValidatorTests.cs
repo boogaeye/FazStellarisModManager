@@ -421,6 +421,39 @@ public class VassalLevelsValidatorTests
         Assert.DoesNotContain(Of(edit with { Levels = null }), i => i.Message.StartsWith("At level"));
     }
 
+    [Fact]
+    public void The_games_own_starting_value_outside_a_later_levels_range_is_no_warning()
+    {
+        // The game's own Bulwark data: it starts at -30% in "tiers" (level II: -45%, level III: -60% to -30%) and at 0 in "or tiers" (level II:
+        // 30% to 75%, level III: 10% to 75%), as the editor stores it for groups the user didn't touch.
+        const string tiers = "resource_subsidies_tiers", orTiers = "resource_subsidies_or_tiers";
+        var game = new TypeEdit("preset_bulwark", [new GroupRange(tiers, -0.3, -0.3, -0.3), new GroupRange(orTiers, -0.75, 0.75, 0)],
+            [
+                new LevelRanges(2, [new GroupRange(tiers, -0.45, -0.45), new GroupRange(orTiers, 0.3, 0.75)]),
+                new LevelRanges(3, [new GroupRange(tiers, -0.6, -0.3), new GroupRange(orTiers, 0.1, 0.75)]),
+            ]);
+        static List<string> Warnings(TypeEdit edit) =>
+            Of(edit).Where(i => i.Message.StartsWith("At level")).Select(i => i.Group + ": " + i.Message).ToList();
+
+        Assert.Empty(Warnings(game));
+        // The game's range where the edit has no entry for the level counts the same, in the game's order or not (level III of "tiers" is
+        // written -30% to -60%).
+        Assert.Empty(Warnings(game with { Levels = [new LevelRanges(2, [new GroupRange(orTiers, 0.3, 0.75)])] }));
+
+        // Another starting value warns at each level it is outside, ...
+        var otherStart = game with { Contribution = [new GroupRange(tiers, -0.5, -0.1, -0.2), game.Contribution[1]] };
+        Assert.Equal([tiers + ": At level 2 the starting value -20% is outside the allowed range.", tiers + ": At level 3 the starting value -20% is outside the allowed range."],
+            Warnings(otherStart));
+        // ... and so does another range at a level, only at that level; a level I range of its own with the game's start doesn't matter.
+        var otherRange = game with
+        {
+            Contribution = [new GroupRange(tiers, -0.5, -0.1, -0.3), game.Contribution[1]],
+            Levels = [new LevelRanges(2, [new GroupRange(tiers, -0.5, -0.4), new GroupRange(orTiers, 0.3, 0.6)]), game.Levels![1]],
+        };
+        Assert.Equal([tiers + ": At level 2 the starting value -30% is outside the allowed range.", orTiers + ": At level 2 the starting value 0% is outside the allowed range."],
+            Warnings(otherRange));
+    }
+
     // ---- Warnings
 
     [Fact]

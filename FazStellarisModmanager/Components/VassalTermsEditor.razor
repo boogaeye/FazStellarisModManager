@@ -293,7 +293,7 @@
                         </div>
                         <div class="lcount small muted">
                             Number of levels
-                            <select class="in" value="@Int(steps.Count)" aria-label="Number of levels" disabled="@ReadOnly" @onchange="e => SetLevelCount(index, e)">
+                            <select class="in" value="@Int(steps.Count)" aria-label="Number of levels" disabled="@ReadOnly" @onchange="e => SetLevelCount(index, t, e)">
                                 @if (steps.Count is < 1 or > SubjectRanges.MaxLevels)
                                 {
                                     <option value="@Int(steps.Count)">@Int(steps.Count)</option>
@@ -306,6 +306,17 @@
                             </select>
                             <span>(the game's specialists have 3)</span>
                         </div>
+                        @if (!ReadOnly && confirmLevelCount is { } lower && lower < steps.Count)
+                        {
+                            <div class="tdel">
+                                <span>
+                                    Lower <b>@VassalTermsView.TypeName(t)</b> to @(lower == 1 ? "1 level" : Int(lower) + " levels")? The bonuses and ranges of
+                                    @(steps.Count - lower == 1 ? VassalTermsView.LevelName(steps.Count) : "the levels that go") are lost. This can't be undone.
+                                </span>
+                                <button class="danger" @onclick="() => LowerLevelCount(index, lower)">Lower</button>
+                                <button @onclick="CancelLevelCount">Cancel</button>
+                            </div>
+                        }
                         <div class="lv">
                             @for (var s = 0; s < steps.Count; s++)
                             {
@@ -711,6 +722,7 @@ else
 
     bool confirmDelete;
     bool confirmLevelsOff; // turning the selected custom type's levels off would lose their bonuses or ranges
+    int? confirmLevelCount; // lowering the selected custom type's number of levels to this would lose a level's bonuses or ranges
     bool baseCustom; // "Another range" is chosen for the selected custom group's range for types without one
 
     Picker picker;
@@ -1269,6 +1281,7 @@ else
     {
         confirmDelete = false;
         confirmLevelsOff = false;
+        confirmLevelCount = null;
         baseCustom = false;
         ClosePicker();
     }
@@ -1439,6 +1452,7 @@ else
     // Levels go on at once; off asks first when a level has bonuses or ranges of its own (see VassalTermsView.HasLevelData).
     Task ToggleLevels(int index, SubjectType type)
     {
+        confirmLevelCount = null;
         if (type.Levels is null)
         {
             confirmLevelsOff = false;
@@ -1459,8 +1473,33 @@ else
         return EditType(index, t => VassalTermsView.SetLevels(t, false), now: true);
     }
 
-    Task SetLevelCount(int index, ChangeEventArgs e) =>
-        Int(e) is { } count ? EditType(index, t => VassalTermsView.SetLevelCount(t, count), now: true) : Task.CompletedTask;
+    // More levels, or fewer losing nothing, at once; fewer losing a level's bonuses or ranges asks first (see VassalTermsView.LosesLevelData).
+    Task SetLevelCount(int index, SubjectType type, ChangeEventArgs e)
+    {
+        if (Int(e) is not { } count) return Task.CompletedTask;
+        confirmLevelsOff = false;
+        if (VassalTermsView.LosesLevelData(type, count))
+        {
+            confirmLevelCount = count;
+            return Task.CompletedTask;
+        }
+        confirmLevelCount = null;
+        return EditType(index, t => VassalTermsView.SetLevelCount(t, count), now: true);
+    }
+
+    Task LowerLevelCount(int index, int count)
+    {
+        confirmLevelCount = null;
+        inputsVersion++;
+        return EditType(index, t => VassalTermsView.SetLevelCount(t, count), now: true);
+    }
+
+    // The select shows the number in force again.
+    void CancelLevelCount()
+    {
+        confirmLevelCount = null;
+        inputsVersion++;
+    }
 
     // Years are saved as typed (validation reports values the game can't use); other text isn't saved.
     Task SetYears(int index, int level, ChangeEventArgs e)

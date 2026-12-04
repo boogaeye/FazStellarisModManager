@@ -567,6 +567,29 @@ public class VassalTermsViewTests
     }
 
     [Fact]
+    public void Fewer_levels_lose_data_only_when_a_level_that_goes_has_bonuses_or_ranges_of_its_own()
+    {
+        var on = Specialist();
+        var thirdBonus = VassalTermsView.EditBonuses(on, 3, overlord: true, b => VassalTermsView.AddBonus(b, "pop_happiness"));
+        var secondRange = VassalTermsView.EditStep(on, 2, s => s with { Contribution = [new GroupRange(Basic, 0.3, 0.6)] });
+        var firstBonus = VassalTermsView.EditBonuses(on, 1, overlord: false, b => VassalTermsView.AddBonus(b, "pop_happiness"));
+
+        Assert.False(VassalTermsView.LosesLevelData(on, 1));
+        Assert.True(VassalTermsView.LosesLevelData(thirdBonus, 2));
+        Assert.True(VassalTermsView.LosesLevelData(thirdBonus, 1));
+        Assert.False(VassalTermsView.LosesLevelData(thirdBonus, 3));
+        Assert.False(VassalTermsView.LosesLevelData(secondRange, 2));
+        Assert.True(VassalTermsView.LosesLevelData(secondRange, 1));
+        // Level I never goes (at least one level stays), more levels lose nothing, and neither does a type without levels.
+        Assert.False(VassalTermsView.LosesLevelData(firstBonus, 1));
+        Assert.False(VassalTermsView.LosesLevelData(firstBonus, 0));
+        Assert.True(VassalTermsView.LosesLevelData(thirdBonus, 0));
+        Assert.False(VassalTermsView.LosesLevelData(VassalTermsView.SetLevelCount(thirdBonus, 2), 3));
+        Assert.False(VassalTermsView.LosesLevelData(VassalTermsView.EditStep(on, 3, s => s with { Years = 50 }), 2));
+        Assert.False(VassalTermsView.LosesLevelData(Mining(), 1));
+    }
+
+    [Fact]
     public void Bonus_lists_are_edited_by_level_and_side_and_an_empty_list_is_null()
     {
         var t = Specialist();
@@ -769,7 +792,12 @@ public class VassalTermsViewTests
         AssertRange(VassalTermsView.Entry(edit.Levels[1].Contribution, OrTiers)!, OrTiers, 0.1, 0.75, 0);
         AssertRange(VassalTermsView.Entry(edit.Contribution, Tiers)!, Tiers, -0.3, -0.3, -0.3); // with the starting value
         AssertRange(VassalTermsView.Entry(edit.Levels[0].Contribution, Tiers)!, Tiers, -0.45, -0.45, 0);
-        Assert.DoesNotContain(VassalValidator.Validate(edit, s.VassalTerms, Specialists, TechAddonCatalog.Empty), i => i.Level == TechIssueLevel.Error);
+        var issues = VassalValidator.Validate(edit, s.VassalTerms, Specialists, TechAddonCatalog.Empty);
+        Assert.DoesNotContain(issues, i => i.Level == TechIssueLevel.Error);
+        // The groups and levels left as the game has them don't warn about their starting value (Bulwark starts outside its later ranges);
+        // the level changed here does.
+        var start = Assert.Single(issues, i => i.Message.StartsWith("At level"));
+        Assert.Equal((OrTiers, "At level 2 the starting value 0% is outside the allowed range."), (start.Group, start.Message));
         Assert.True(BulwarkCells(s.VassalTerms, OrTiers)[1].Changed);
 
         s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", OrTiers, 2, r => VassalTermsView.WithMax(r, 0.75));
