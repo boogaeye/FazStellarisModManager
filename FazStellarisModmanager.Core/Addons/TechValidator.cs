@@ -24,9 +24,6 @@ public static class TechValidator
 
     static readonly Regex KeyPattern = new("^[a-z0-9_]+$", RegexOptions.Compiled);
 
-    // Every modifier the game lists is a plain word of letters, digits and _.
-    static readonly Regex ModifierKeyPattern = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
-
     // modifiers.log categories whose modifiers a country's modifiers reach (vanilla techs use all of these); others, such as Federations,
     // Star Systems or Galactic Community, belong to something an empire's techs don't change.
     static readonly HashSet<string> EmpireCategories = new(StringComparer.OrdinalIgnoreCase)
@@ -126,10 +123,7 @@ public static class TechValidator
             if (catalog.FindEthic(e) is null) Add(nameof(CustomTech.Ethics), $"Unknown ethic '{e}'.");
         foreach (var m in t.Modifiers ?? [])
         {
-            if (!ModifierKeyPattern.IsMatch(m.Key))
-                Add(nameof(CustomTech.Modifiers), m.Key.Length == 0 ? "An effect has no modifier." : $"'{m.Key}' isn't a valid modifier key.");
-            else if (!double.IsFinite(m.Value))
-                Add(nameof(CustomTech.Modifiers), $"The value of {m.Key} isn't a number.");
+            if (ModifierChecks.Error(m.Key, m.Value, "An effect has no modifier.") is { } message) Add(nameof(CustomTech.Modifiers), message);
         }
         return issues;
     }
@@ -140,15 +134,8 @@ public static class TechValidator
         if (modifiers.Count == 0) yield return Warning(nameof(CustomTech.Modifiers), "The technology has no effects.");
         foreach (var m in modifiers)
         {
-            if (!ModifierKeyPattern.IsMatch(m.Key)) continue; // an error already
-            var info = catalog.FindModifier(m.Key);
-            if (info is null)
-                yield return Warning(nameof(CustomTech.Modifiers), catalog.ModifiersFromLog
-                    ? $"{m.Key} was not found in this PC's modifier list (modifiers.log)."
-                    : $"{m.Key} couldn't be checked: this PC has no modifier list (modifiers.log).");
-            else if (catalog.ModifiersFromLog && !AppliesToEmpire(info.Category))
-                yield return Warning(nameof(CustomTech.Modifiers), $"{m.Key} ({info.Category}) may not apply to an empire.");
-            if (Math.Round(m.Value, 4) == 0) yield return Warning(nameof(CustomTech.Modifiers), $"{m.Key} is 0, so it changes nothing.");
+            if (!ModifierChecks.IsValidKey(m.Key)) continue; // an error already
+            foreach (var message in ModifierChecks.Warnings(m.Key, m.Value, catalog)) yield return Warning(nameof(CustomTech.Modifiers), message);
         }
         if (t.Repeatable && t.Tier < RepeatableTier)
             yield return Warning(nameof(CustomTech.Tier), $"The game shows repeatable technologies at tier {RepeatableTier}.");

@@ -275,6 +275,217 @@ public static class VassalFixture
         .Base(ResourcesFile, Resources)
         .Base(SpritesFile, Sprites);
 
+    public const string SpecialistTypesFile = "common/specialist_subject_types/00_specialist_subject_types.txt";
+    public const string SpecialistPerksFile = "common/specialist_subject_perks/00_specialist_subject_perks.txt";
+    public const string SpecialistValuesFile = "common/agreement_term_values/10_specialists.txt";
+    public const string SpecialistPresetsFile = "common/agreement_presets/10_specialists.txt";
+    public const string SpecialistSpritesFile = "interface/specialists.gfx";
+    public const string EthicsFile = "common/ethics/00_ethics.txt";
+
+    /// <summary>The specialist types in the base game's layout: file variables for the XP, <c>any</c>, and levels as nameless blocks.</summary>
+    public const string SpecialistTypes = """
+        @level_2_xp_cost = 1200
+        @level_3_xp_cost = 3600
+        @specialist_base_conversion_time = 30
+
+        # Do NOT rename, in use by code
+        any = { }
+
+        specialist_bulwark = {
+        	icon = "GFX_diplomacy_specialist_subject_bulwark"
+        	icon_large = "GFX_diplomacy_specialist_subject_bulwark_large"
+        	preferred_ethic = ethic_militarist
+        	base_conversion_time = @specialist_base_conversion_time
+        	levels = {
+        		{
+        			experience_needed_for_next_level = @level_2_xp_cost
+        			perks = { bulwark_1_modifier bulwark_1_overlord_modifier }
+        		}
+        		{
+        			experience_needed_for_next_level = @level_3_xp_cost
+        			perks = { bulwark_2_modifier }
+        		}
+        		{
+        			perks = { bulwark_3_modifier }
+        		}
+        	}
+        }
+
+        specialist_scholarium = {
+        	icon = "GFX_diplomacy_specialist_subject_scholarium"
+        	icon_large = "GFX_diplomacy_specialist_subject_scholarium_large"
+        	levels = {
+        		{
+        			experience_needed_for_next_level = 600
+        			perks = { scholarium_1_modifier }
+        		}
+        		{
+        			perks = { scholarium_2_modifier }
+        		}
+        	}
+        }
+        """;
+
+    public const string SpecialistPerks = """
+        bulwark_1_modifier = { main_perk = yes subject_modifier = { ship_speed_mult = 0.1 } }
+        bulwark_1_overlord_modifier = { overlord_modifier = { country_unity_produces_mult = 0.05 } }
+        bulwark_2_modifier = { main_perk = yes subject_modifier = { ship_speed_mult = 0.2 } }
+        bulwark_3_modifier = { main_perk = yes subject_modifier = { ship_speed_mult = 0.3 } }
+        scholarium_1_modifier = { main_perk = yes subject_modifier = { pop_happiness = 0.1 } }
+        scholarium_2_modifier = { main_perk = yes subject_modifier = { pop_happiness = 0.2 } }
+        """;
+
+    /// <summary>The specialist term values, and a tiered resource group in the layout of the game's Bulwark ranges.</summary>
+    public const string SpecialistValues = """
+        specialist_bulwark = {
+        	term = specialist_type
+        	triggered_loyalty_change = { trigger = { target = { is_militarist = yes } } loyalty_change = 5 }
+        	activate_effect = {
+        		convert_to_specialist = specialist_bulwark
+        	}
+        	potential = { agreement_preset = preset_bulwark }
+        }
+        specialist_scholar_role = {
+        	term = specialist_type
+        	activate_effect = { convert_to_specialist = specialist_scholarium }
+        	potential = { agreement_preset = preset_scholarium }
+        }
+
+        resource_subsidies_or_tiers = {
+        	term = resource_subsidies
+        	resources = { exotic_gases }
+        	resource_min = {
+        		base = -0.75
+        		modifier = {
+        			set = 0.3
+        			agreement_preset = preset_bulwark
+        			has_active_specialization = specialist_bulwark
+        			OR = {
+        				specialist_tier = 2
+        				specialist_tier = 3
+        			}
+        		}
+        		modifier = {
+        			set = 0.1
+        			OR = {
+        				agreement_preset = preset_bulwark
+        				agreement_preset = preset_scholarium
+        			}
+        			specialist_tier = 3
+        		}
+        	}
+        }
+
+        resource_subsidies_tiers = {
+        	term = resource_subsidies
+        	resources = { rare_crystals }
+        	resource_min = {
+        		base = -0.75
+        		modifier = {
+        			set = -0.3
+        			agreement_preset = preset_bulwark
+        		}
+        		modifier = {
+        			set = -0.45
+        			agreement_preset = preset_bulwark
+        			has_active_specialization = specialist_bulwark
+        			specialist_tier = 2
+        		}
+        	}
+        	resource_max = {
+        		base = 0.75
+        		modifier = {
+        			set = -0.3
+        			agreement_preset = preset_bulwark
+        		}
+        		modifier = {
+        			set = -0.45
+        			agreement_preset = preset_bulwark
+        			has_active_specialization = specialist_bulwark
+        			specialist_tier = 2
+        		}
+        		modifier = {
+        			set = -0.6
+        			agreement_preset = preset_bulwark
+        			has_active_specialization = specialist_bulwark
+        			specialist_tier = 3
+        		}
+        		modifier = {
+        			set = 0.45
+        			OR = {
+        				agreement_preset = preset_vassal
+        				agreement_preset = preset_scholarium
+        			}
+        		}
+        	}
+        }
+        """;
+
+    /// <summary>Presets whose specialist is the value's own key (Bulwark), a convert_to_specialist of another key, an unknown value and none.</summary>
+    public const string SpecialistPresets = """
+        preset_bulwark = {
+        	term_data = {
+        		resource_terms = { { key = resource_subsidies_tiers value = -0.3 } }
+        		discrete_terms = { { key = specialist_type value = specialist_bulwark } }
+        	}
+        }
+        preset_scholarium = {
+        	term_data = {
+        		discrete_terms = { { key = specialist_type value = specialist_scholar_role } }
+        	}
+        }
+        preset_mystery = {
+        	term_data = {
+        		discrete_terms = { { key = specialist_type value = specialist_unheard_of } }
+        	}
+        }
+        preset_plain = {
+        	term_data = {
+        		discrete_terms = { { key = specialist_type value = specialist_none } }
+        	}
+        }
+        """;
+
+    /// <summary>The three specialist sprites and their large variants.</summary>
+    public const string SpecialistSprites = """
+        spriteTypes = {
+        	spriteType = { name = "GFX_diplomacy_specialist_subject_bulwark" texturefile = "gfx/b.dds" }
+        	spriteType = { name = "GFX_diplomacy_specialist_subject_bulwark_large" texturefile = "gfx/bl.dds" }
+        	spriteType = { name = "GFX_diplomacy_specialist_subject_scholarium" texturefile = "gfx/s.dds" }
+        	spriteType = { name = "GFX_diplomacy_specialist_subject_scholarium_large" texturefile = "gfx/sl.dds" }
+        	spriteType = { name = "GFX_diplomacy_specialist_subject_prospectorium" texturefile = "gfx/p.dds" }
+        }
+        """;
+
+    public const string Ethics = """
+        ethic_militarist = { fanatic_variant = ethic_fanatic_militarist }
+        ethic_fanatic_militarist = { regular_variant = ethic_militarist }
+        ethic_materialist = { fanatic_variant = ethic_fanatic_materialist }
+        ethic_fanatic_materialist = { regular_variant = ethic_materialist }
+        ethic_spiritualist = { }
+        ethic_gestalt_consciousness = { }
+        """;
+
+    public const string ModifiersLog = """
+        Printing Modifier Definitions:
+        - ship_speed_mult, Category: Ships
+        - country_unity_produces_mult, Category: Countries
+        - pop_happiness, Category: Pops
+        - federation_cohesion_add, Category: Federations
+        """;
+
+    /// <summary>
+    /// The game with specialists added: Bulwark (three levels) and Scholarium (two) with their perks, term values and presets, a group with
+    /// per-tier ranges for Bulwark, the specialist sprites and a few ethics. The sprite file lacks the large Prospectorium sprite.
+    /// </summary>
+    public static MarketFixture GameWithSpecialists() => Game()
+        .Base(SpecialistTypesFile, SpecialistTypes)
+        .Base(SpecialistPerksFile, SpecialistPerks)
+        .Base(SpecialistValuesFile, SpecialistValues)
+        .Base(SpecialistPresetsFile, SpecialistPresets)
+        .Base(SpecialistSpritesFile, SpecialistSprites)
+        .Base(EthicsFile, Ethics);
+
     /// <summary>English names for some of the presets, groups, terms and values.</summary>
     public static Localisation Names()
     {

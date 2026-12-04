@@ -311,37 +311,29 @@
                     var mod = mods[m];
                     var info = catalog.FindModifier(mod.Key);
                     var editing = !ReadOnly && picker == Picker.Effect && pickerEffect == mi;
-                    <div class="mrow @(editing ? "edit" : "")">
-                        @if (editing)
-                        {
-                            <input class="in" @ref="pickerInput" placeholder="Search modifiers by name or key…" aria-label="Search modifiers"
-                                   @bind="pickerSearch" @bind:event="oninput" @onkeydown="e => ModifierKey(e, sel, mi)" />
-                        }
-                        else
-                        {
+                    @if (editing)
+                    {
+                        <ModifierPicker @key="mi" Catalog="catalog" OnPick="key => PickModifier(sel, mi, key)" OnClose="ClosePicker">
+                            @ValueInput(sel, mi, mod)
+                        </ModifierPicker>
+                    }
+                    else
+                    {
+                        <div class="mrow">
                             <button class="mpick" title="@(ReadOnly ? mod.Key : "Change the modifier")" disabled="@ReadOnly" @onclick="() => OpenPicker(Picker.Effect, mi)">
                                 <span class="mname">@(info?.Name ?? mod.Key)</span>
                                 <span class="mkey">@(mod.Key + (info?.Category is { } category ? " · " + category : ""))</span>
                             </button>
-                        }
-                        <input class="in num2" type="number" step="any" value="@Num(mod.Value)" aria-label="@($"{mod.Key} value")" disabled="@ReadOnly"
-                               @oninput="e => SetModifierValue(sel, mi, e)" @onchange="Commit" />
-                        @if (editing)
-                        {
-                            <button class="x" title="Cancel" @onclick="ClosePicker">✕</button>
-                        }
-                        else if (!ReadOnly)
-                        {
-                            <button class="x" title="Remove this effect" @onclick="() => EditTech(sel, x => TechnologiesView.RemoveModifier(x, mi), now: true)">✕</button>
-                        }
-                        else
-                        {
-                            <span></span>
-                        }
-                    </div>
-                    @if (editing)
-                    {
-                        @ModifierDrop(sel, mi)
+                            @ValueInput(sel, mi, mod)
+                            @if (!ReadOnly)
+                            {
+                                <button class="x" title="Remove this effect" @onclick="() => EditTech(sel, x => TechnologiesView.RemoveModifier(x, mi), now: true)">✕</button>
+                            }
+                            else
+                            {
+                                <span></span>
+                            }
+                        </div>
                     }
                 }
                 @if (mods.Count == 0 && ReadOnly)
@@ -352,13 +344,9 @@
                 {
                     @if (picker == Picker.NewEffect)
                     {
-                        <div class="mrow edit">
-                            <input class="in" @ref="pickerInput" placeholder="Search modifiers by name or key…" aria-label="Search modifiers"
-                                   @bind="pickerSearch" @bind:event="oninput" @onkeydown="e => ModifierKey(e, sel, -1)" />
+                        <ModifierPicker Catalog="catalog" OnPick="key => PickModifier(sel, -1, key)" OnClose="ClosePicker">
                             <span class="muted small r">value 1</span>
-                            <button class="x" title="Cancel" @onclick="ClosePicker">✕</button>
-                        </div>
-                        @ModifierDrop(sel, -1)
+                        </ModifierPicker>
                     }
                     else
                     {
@@ -482,7 +470,8 @@
     bool showLoc;
     string iconSearch = "";
 
-    // One search at a time: a prerequisite to add, an effect to add, or the modifier of the effect at pickerEffect.
+    // One search at a time: a prerequisite to add, an effect to add, or the modifier of the effect at pickerEffect. The modifier searches
+    // (ModifierPicker) keep their own text and focus themselves.
     Picker picker;
     int pickerEffect = -1;
     string pickerSearch = "";
@@ -527,17 +516,6 @@
     static string Messages(IReadOnlyList<TechIssue> issues) =>
         string.Join((char)10, issues.Select(i => (i.Level == TechIssueLevel.Error ? "✖ " : "⚠ ") + i.Message));
 
-    // A modifier key typed into the search that the list doesn't have, offered as is (validation warns about it).
-    string? TypedKey()
-    {
-        var text = pickerSearch.Trim();
-        return text.Length > 0 && text.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') && Catalog.FindModifier(text) is null ? text : null;
-    }
-
-    string ModifierSource() => Catalog.ModifiersFromLog
-        ? "modifiers from this PC's modifier list (modifiers.log)"
-        : "named modifiers (this PC has no modifiers.log yet: start the game once for the full list)";
-
     IReadOnlyList<IReadOnlyList<TechIssue>> IssuesOf(IReadOnlyList<CustomTech> techs, TechAddonCatalog catalog)
     {
         if (issuesFor is { } last && ReferenceEquals(last.Techs, techs) && ReferenceEquals(last.Catalog, catalog)) return last.Issues;
@@ -565,36 +543,11 @@
         </span>;
     }
 
-    RenderFragment ModifierDrop(int index, int effect)
+    // An effect's value: saved while it is a number, else shown again as it is when the input is left.
+    RenderFragment ValueInput(int index, int effect, TechModifier mod)
     {
-        var found = TechnologiesView.SearchModifiers(Catalog, pickerSearch);
-        var typed = TypedKey();
-        var total = Thousands(Catalog.Modifiers.Count);
-        return @<div class="drop">
-            @if (pickerSearch.Trim().Length == 0)
-            {
-                <div class="dnote">Type to search @total @ModifierSource()</div>
-            }
-            else
-            {
-                @foreach (var m in found.Items)
-                {
-                    var key = m.Key;
-                    <button class="ditem" @onclick="() => PickModifier(index, effect, key)">
-                        <span class="dn">@(m.Name ?? m.Key)</span>
-                        <span class="k">@((m.Name is null ? "no in-game name" : m.Key) + (m.Category is { } category ? " · " + category : ""))</span>
-                    </button>
-                }
-                @if (typed is not null)
-                {
-                    <button class="ditem" @onclick="() => PickModifier(index, effect, typed)">
-                        <span class="dn">Use <span class="mono">@typed</span></span>
-                        <span class="k">not in the list</span>
-                    </button>
-                }
-                <div class="dnote">@(found.More > 0 ? $"… {Thousands(found.More)} more · " : found.Total == 0 ? "No modifier matches · " : "")searching @total @ModifierSource()</div>
-            }
-        </div>;
+        return @<input class="in num2" type="number" step="any" value="@Num(mod.Value)" aria-label="@($"{mod.Key} value")" disabled="@ReadOnly"
+                       @oninput="e => SetModifierValue(index, effect, e)" @onchange="Commit" />;
     }
 
     // The URI of a tech icon when loaded; otherwise starts loading it and re-renders shortly after it arrives.
@@ -761,7 +714,7 @@
         picker = kind;
         pickerEffect = effect;
         pickerSearch = "";
-        focusPicker = true;
+        focusPicker = kind == Picker.Prerequisite;
     }
 
     void ClosePicker()
@@ -786,19 +739,7 @@
         return EditTech(index, t => TechnologiesView.AddPrerequisite(t, key), now: true);
     }
 
-    // Enter picks the first match, Escape closes the search.
-    Task ModifierKey(KeyboardEventArgs e, int index, int effect)
-    {
-        if (e.Key == "Escape")
-        {
-            ClosePicker();
-            return Task.CompletedTask;
-        }
-        if (e.Key != "Enter") return Task.CompletedTask;
-        var first = TechnologiesView.SearchModifiers(Catalog, pickerSearch, max: 1).Items.FirstOrDefault()?.Key ?? TypedKey();
-        return first is null ? Task.CompletedTask : PickModifier(index, effect, first);
-    }
-
+    // Enter adds the first match, Escape closes the search.
     Task PrerequisiteKey(KeyboardEventArgs e, int index)
     {
         if (e.Key == "Escape")

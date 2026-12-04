@@ -460,6 +460,29 @@ public class ModManagerServiceTests
     }
 
     [Fact]
+    public void Apply_checks_the_ethics_of_a_subject_types_levels_against_the_game_even_without_custom_techs()
+    {
+        using var fake = new FakeInstall();
+        AddVassalGame(fake);
+        const string game = "lib/steamapps/common/Stellaris/";
+        fake.Write(game + VassalFixture.SpecialistSpritesFile, VassalFixture.SpecialistSprites);
+        fake.Write(game + VassalFixture.EthicsFile, VassalFixture.Ethics);
+        SubjectType Levelled(string key, string liked) => Mining with
+        {
+            Key = key, Name = key, Levels = new SubjectLevels("bulwark", liked, Steps: [new SubjectLevel(Subject: [new Bonus("pop_happiness", 0.1)])]),
+        };
+        var svc = WithAddons(fake, Vassal(new VassalTermsSettings(Types: [Levelled("preset_faz_fine", "ethic_materialist"), Levelled("preset_faz_odd", "ethic_nonsense")])));
+
+        var result = svc.Apply(LocalList());
+
+        Assert.True(result.AddonsApplied);
+        Assert.Equal("Not added (fix on the Addons tab): preset_faz_odd (Unknown ethic 'ethic_nonsense').", result.AddonWarning);
+        var presets = File.ReadAllText(AddonFile(fake, AddonBuilder.VassalPresetsPath));
+        Assert.Contains("preset_faz_fine = {", presets);
+        Assert.DoesNotContain("preset_faz_odd", presets);
+    }
+
+    [Fact]
     public void Apply_names_the_items_left_out_only_for_the_addons_that_are_on()
     {
         using var fake = new FakeInstall();

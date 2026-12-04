@@ -207,8 +207,10 @@ public sealed class ModManagerService
         {
             sources = TechSources.Build(gameDir, paths.UserDir, list, new List<string>());
             var market = settings.Marketplace is { Enabled: true, ChangeCount: > 0 } ? MarketCatalog.Build(sources) : MarketCatalog.Empty;
-            var techs = settings.Technologies is { Enabled: true, Techs.Count: > 0 } ? TechAddonCatalog.Build(sources) : TechAddonCatalog.Empty;
-            var vassal = settings.VassalTerms is { Enabled: true, IsEmpty: false } ? VassalCatalog.Build(sources) : VassalCatalog.Empty;
+            var vassalOn = settings.VassalTerms is { Enabled: true, IsEmpty: false };
+            // The vassal terms need the ethics and modifiers of the tech catalog for their levels and bonuses.
+            var techs = vassalOn || settings.Technologies is { Enabled: true, Techs.Count: > 0 } ? TechAddonCatalog.Build(sources) : TechAddonCatalog.Empty;
+            var vassal = vassalOn ? VassalCatalog.Build(sources) : VassalCatalog.Empty;
             notAdded = NotAdded(settings, techs, vassal);
             var output = AddonBuilder.Build(new AddonCatalogs(market, techs, vassal), settings, GameVersion.Read(gameDir));
             if (!output.HasChanges) return (false, notAdded);
@@ -231,7 +233,7 @@ public sealed class ModManagerService
     {
         var skipped = new List<string>();
         if (settings.Technologies is { Enabled: true, Techs: { Count: > 0 } all }) skipped.AddRange(NotAddedTechs(all, techs));
-        if (settings.VassalTerms is { Enabled: true } terms) skipped.AddRange(NotAddedVassalTerms(terms, vassal));
+        if (settings.VassalTerms is { Enabled: true } terms) skipped.AddRange(NotAddedVassalTerms(terms, vassal, techs));
         return skipped.Count == 0 ? null : "Not added (fix on the Addons tab): " + string.Join("; ", skipped) + ".";
     }
 
@@ -251,9 +253,9 @@ public sealed class ModManagerService
 
     // "Name (first error)" for each custom type and group, and "changes to key (first error)" for each change to a built-in one, that the
     // build leaves out.
-    static IEnumerable<string> NotAddedVassalTerms(VassalTermsSettings settings, VassalCatalog catalog)
+    static IEnumerable<string> NotAddedVassalTerms(VassalTermsSettings settings, VassalCatalog catalog, TechAddonCatalog techs)
     {
-        var check = VassalValidator.Check(settings, catalog);
+        var check = VassalValidator.Check(settings, catalog, techs);
         static IEnumerable<string> Of<T>(IReadOnlyList<T>? items, IReadOnlyList<IReadOnlyList<VassalIssue>> issues, Func<T, string> label) =>
             (items ?? []).Select((item, i) => (item, error: issues[i].FirstOrDefault(x => x.Level == TechIssueLevel.Error)))
                 .Where(x => x.error is not null)

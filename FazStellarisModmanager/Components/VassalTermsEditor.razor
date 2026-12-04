@@ -86,6 +86,7 @@
             var rows = VassalTermsView.CustomRows(t, v, catalog, check);
             var specialists = string.Join("/", presets.Where(p => p.SpecialistType is not null).Select(p => p.Name).Distinct());
             var copied = catalog.FindPreset(t.CopiedFrom);
+            var levels = t.Levels;
             <div class="card" @key="(0, index, inputsVersion)">
                 <div class="vhead">
                     @SubjectIcon(t.Icon, "vhi")
@@ -147,41 +148,73 @@
                 </div>
 
                 <div class="sec">
-                    <h4>Default terms</h4>
+                    <h4>
+                        Default terms
+                        @if (VassalTermsView.BlockedCount(t, catalog) is > 0 and var blockedCount)
+                        {
+                            <span class="tag t-chg">@blockedCount blocked</span>
+                        }
+                    </h4>
+                    <div class="vlegend">
+                        <span class="vals"><span class="v start">Starting value</span><span class="v">Allowed</span><span class="v no">Blocked</span></span>
+                        @if (!ReadOnly)
+                        {
+                            <span>Click a value to block or allow it for this type.</span>
+                        }
+                    </div>
                     <div class="vterms">
                         @foreach (var choice in VassalTermsView.TermChoices(catalog))
                         {
                             var term = choice.Term.Key;
                             var current = VassalTermsView.TermValue(t, term) ?? "";
-                            <label class="vterm">
-                                <span>@choice.Term.Name</span>
-                                <select value="@current" aria-label="@choice.Term.Name" disabled="@ReadOnly" @onchange="e => SetTerm(index, term, e)">
-                                    <option value="">— not set</option>
-                                    @if (current.Length > 0 && !choice.Values.Any(x => Same(x.Key, current)))
-                                    {
-                                        <option value="@current">@(current + " (can't be used)")</option>
-                                    }
-                                    @foreach (var value in choice.Values)
-                                    {
-                                        <option value="@value.Key">@value.Name</option>
-                                    }
-                                </select>
-                            </label>
+                            var values = choice.Values.Select(x => (Info: x, State: VassalTermsView.BlockState(t, catalog, term, x.Key))).ToList();
+                            <div class="vterm vtc">
+                                <label class="vtop">
+                                    <span>@choice.Term.Name</span>
+                                    <select value="@current" aria-label="@choice.Term.Name" disabled="@ReadOnly" @onchange="e => SetTerm(index, term, e)">
+                                        <option value="">— not set</option>
+                                        @if (current.Length > 0 && !choice.Values.Any(x => Same(x.Key, current)))
+                                        {
+                                            <option value="@current">@(current + " (can't be used)")</option>
+                                        }
+                                        @foreach (var (value, state) in values)
+                                        {
+                                            <option value="@value.Key" disabled="@state.Blocked">@(state.Blocked ? value.Name + " (blocked)" : value.Name)</option>
+                                        }
+                                    </select>
+                                </label>
+                                @if (values.Count > 0)
+                                {
+                                    <div class="vals">
+                                        @foreach (var (value, state) in values)
+                                        {
+                                            @ValueChip(index, term, value, state)
+                                        }
+                                    </div>
+                                }
+                            </div>
                         }
                         <div class="vterm lock">
                             <span>@(catalog.FindTerm(VassalValidator.ForcedTerms[0].Key)?.Name ?? "Specialist role")</span>
-                            <span class="muted small">none@(specialists.Length > 0 ? $" ({specialists} are locked to their own types)" : "")</span>
+                            <span class="muted small">@(levels is not null ? "its own specialist (see Levels)" : "none" + (specialists.Length > 0 ? $" ({specialists} are locked to their own types)" : ""))</span>
                         </div>
+                        @if (VassalTermsView.UnblockableKeys(t, catalog) is { Count: > 0 } unblockable)
+                        {
+                            <div class="vterm vtc">
+                                <span class="muted small">Blocked, but the build ignores these</span>
+                                <div class="vals">
+                                    @foreach (var key in unblockable)
+                                    {
+                                        @UnblockableChip(index, key)
+                                    }
+                                </div>
+                            </div>
+                        }
                     </div>
-                </div>
-
-                <div class="sec">
-                    <h4>Contribution: allowed range and default</h4>
-                    <div class="muted small mb6">Bar: −75% (overlord pays) · 0 · +75% (subject pays). Handles = allowed range, yellow mark = the type's default.</div>
-                    @foreach (var row in rows)
-                    {
-                        @RowView(row, issues, index, null)
-                    }
+                    <div class="note">
+                        The starting value can't be blocked (blocked values are greyed out in the select), and every term keeps at least one allowed value. In
+                        the game's negotiation screen a blocked value is greyed out: <b class="hi">Not allowed for @VassalTermsView.TypeName(t) preset.</b>
+                    </div>
                 </div>
 
                 <div class="sec">
@@ -231,8 +264,185 @@
                 </div>
 
                 <div class="sec">
+                    <h4 class="hrow">Bonuses <span class="hnote">always on while the agreement runs@(levels is not null ? ", at every level" : "")</span></h4>
+                    <div class="cols2">
+                        <div>
+                            <div class="colh">Subject gets</div>
+                            <BonusList Bonuses="t.SubjectBonuses" Techs="Techs" ReadOnly="ReadOnly" OnEdit="e => EditBonuses(index, 0, overlord: false, e)" />
+                            <div class="swrow">
+                                <button class="sw sm @(t.FullDiplomaticWeight ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(t.FullDiplomaticWeight ? "true" : "false")"
+                                        aria-label="Keep full diplomatic weight" disabled="@ReadOnly"
+                                        @onclick="() => EditType(index, x => x with { FullDiplomaticWeight = !x.FullDiplomaticWeight }, now: true)"></button>
+                                <div>
+                                    <div>Keep full diplomatic weight</div>
+                                    <div class="small muted">Skips the −50% diplomatic weight the game gives most subjects (Satrapy and Doctrinal Proxy skip it too).</div>
+                                    @foreach (var issue in issues.Where(i => i.Field == nameof(SubjectType.FullDiplomaticWeight)))
+                                    {
+                                        var error = issue.Level == TechIssueLevel.Error;
+                                        <div class="iss @(error ? "err" : "warn")">@((error ? "✖ " : "⚠ ") + issue.Message)</div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="colh">Overlord gets</div>
+                            <BonusList Bonuses="t.OverlordBonuses" Techs="Techs" ShowOnce="true" ReadOnly="ReadOnly" OnEdit="e => EditBonuses(index, 0, overlord: true, e)" />
+                        </div>
+                    </div>
+                    <div class="note">
+                        "each subject": the overlord gets it from every subject of this type, so with 4 of them it gets it 4 times. "once": the overlord gets it
+                        once, however many it has. Both lists appear in the agreement's <b class="hi">Extra terms</b> panel in game.
+                    </div>
+                </div>
+
+                <div class="sec">
+                    <h4 class="hrow">
+                        Levels
+                        <span class="spacer"></span>
+                        <button class="sw sm @(levels is not null ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(levels is not null ? "true" : "false")"
+                                aria-label="Levels" title="@(levels is not null ? "Levels on: click to turn them off" : "Levels off: click to turn them on")" disabled="@ReadOnly"
+                                @onclick="() => ToggleLevels(index, t)"></button>
+                    </h4>
+                    @if (!ReadOnly && confirmLevelsOff && levels is not null)
+                    {
+                        <div class="tdel">
+                            <span>Turn the levels of <b>@VassalTermsView.TypeName(t)</b> off? Their bonuses and ranges are lost. This can't be undone.</span>
+                            <button class="danger" @onclick="() => LevelsOff(index)">Turn off</button>
+                            <button @onclick="() => confirmLevelsOff = false">Cancel</button>
+                        </div>
+                    }
+                    @if (levels is null)
+                    {
+                        <div class="muted small">
+                            Off. On: @VassalTermsView.TypeName(t) becomes a <b class="hi">specialist subject</b> like the Bulwark, which earns levels from loyalty, each
+                            with its own bonuses and Contribution ranges.
+                        </div>
+                    }
+                    else
+                    {
+                        var steps = levels.Steps ?? [];
+                        <div class="muted small">
+                            On: @VassalTermsView.TypeName(t) becomes a <b class="hi">specialist subject</b> like the Bulwark. After the agreement starts the subject converts
+                            (about 30 days), then earns levels from loyalty. Each level <b class="hi">replaces</b> the one before (like Bulwark Bonuses I → II → III),
+                            so enter every level's full values.
+                        </div>
+                        <div class="row3 mt8">
+                            <div class="f">
+                                Specialist icon
+                                <span class="icons vicons">
+                                    @foreach (var icon in VassalValidator.SpecialistIcons)
+                                    {
+                                        var name = icon;
+                                        var chosen = levels.Icon == name;
+                                        <button class="ib @(chosen ? "sel" : "")" title="@name" aria-label="@name" aria-pressed="@(chosen ? "true" : "false")" disabled="@ReadOnly"
+                                                @onclick="() => EditType(index, x => VassalTermsView.EditLevels(x, l => l with { Icon = name }), now: true)">@SubjectIcon(VassalCatalog.SpecialistSpritePrefix + name, "")</button>
+                                    }
+                                    @if (!VassalValidator.SpecialistIcons.Contains(levels.Icon))
+                                    {
+                                        <span class="muted small">@(levels.Icon.Length == 0 ? "No icon chosen" : levels.Icon + " isn't a specialist icon")</span>
+                                    }
+                                </span>
+                            </div>
+                            @EthicChoice(index, levels.LikedEthic, levels.DislikedEthic, "Liked by (subject +5 loyalty)", liked: true)
+                            @EthicChoice(index, levels.DislikedEthic, levels.LikedEthic, "Disliked by (subject −20 loyalty)", liked: false)
+                        </div>
+                        <div class="lcount small muted">
+                            Number of levels
+                            <select class="in" value="@Int(steps.Count)" aria-label="Number of levels" disabled="@ReadOnly" @onchange="e => SetLevelCount(index, t, e)">
+                                @if (steps.Count is < 1 or > SubjectRanges.MaxLevels)
+                                {
+                                    <option value="@Int(steps.Count)">@Int(steps.Count)</option>
+                                }
+                                @for (var n = 1; n <= SubjectRanges.MaxLevels; n++)
+                                {
+                                    var count = Int(n);
+                                    <option value="@count">@count</option>
+                                }
+                            </select>
+                            <span>(the game's specialists have 3)</span>
+                        </div>
+                        @if (!ReadOnly && confirmLevelCount is { } lower && lower < steps.Count)
+                        {
+                            <div class="tdel">
+                                <span>
+                                    Lower <b>@VassalTermsView.TypeName(t)</b> to @(lower == 1 ? "1 level" : Int(lower) + " levels")? The bonuses and ranges of
+                                    @(steps.Count - lower == 1 ? VassalTermsView.LevelName(steps.Count) : "the levels that go") are lost. This can't be undone.
+                                </span>
+                                <button class="danger" @onclick="() => LowerLevelCount(index, lower)">Lower</button>
+                                <button @onclick="CancelLevelCount">Cancel</button>
+                            </div>
+                        }
+                        <div class="lv">
+                            @for (var s = 0; s < steps.Count; s++)
+                            {
+                                var level = s + 1;
+                                var step = steps[s];
+                                <div class="lcard" @key="level">
+                                    <div class="lt">
+                                        <b>@VassalTermsView.LevelName(level)</b>
+                                        @if (level == 1)
+                                        {
+                                            <span class="when">from the start</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="when">
+                                                after
+                                                <input class="in" type="number" min="0" max="@Int((int)VassalValidator.MaxYears)" step="any" value="@VassalTermsView.Number(step.Years)"
+                                                       aria-label="@($"{VassalTermsView.LevelName(level)}: years")" disabled="@ReadOnly"
+                                                       @oninput="e => SetYears(index, level, e)" @onchange="Commit" />
+                                                @VassalTermsView.YearsSuffix(level)
+                                            </span>
+                                        }
+                                    </div>
+                                    <div class="sub">Subject gets</div>
+                                    @if ((step.Subject?.Count ?? 0) > 0)
+                                    {
+                                        @PerkNameInput(index, t, level, overlord: false, step.SubjectPerk)
+                                    }
+                                    <BonusList Bonuses="step.Subject" Techs="Techs" Short="true" ReadOnly="ReadOnly" OnEdit="e => EditBonuses(index, level, overlord: false, e)" />
+                                    <div class="sub">Overlord gets <span class="subn">(from each subject)</span></div>
+                                    @if ((step.Overlord?.Count ?? 0) > 0)
+                                    {
+                                        @PerkNameInput(index, t, level, overlord: true, step.OverlordPerk)
+                                    }
+                                    <BonusList Bonuses="step.Overlord" Techs="Techs" Short="true" ReadOnly="ReadOnly" OnEdit="e => EditBonuses(index, level, overlord: true, e)" />
+                                </div>
+                            }
+                        </div>
+                        <div class="note">The game's own: level 2 after 10 years at 100 loyalty, level 3 after 30 more. Lower loyalty means slower levels.</div>
+                    }
+                </div>
+
+                <div class="sec">
+                    @if (levels is null)
+                    {
+                        <h4>Contribution: allowed range and default</h4>
+                        <div class="muted small mb6">Bar: −75% (overlord pays) · 0 · +75% (subject pays). Handles = allowed range, yellow mark = the type's default.</div>
+                        @foreach (var row in rows)
+                        {
+                            @RowView(row, issues, index, null)
+                        }
+                    }
+                    else
+                    {
+                        var count = Math.Clamp(VassalTermsView.LevelCount(t), 1, SubjectRanges.MaxLevels);
+                        <h4 class="hrow">Contribution: range per level <span class="hnote">each level has its own range, like the Bulwark's</span></h4>
+                        <div class="muted small mb6">
+                            Bar: −75% (overlord pays) · 0 · +75% (subject pays). Handles = allowed range. The yellow mark is the starting value: it has to fit
+                            Level I. A new level copies the one before until you change it (shown faded with "= previous").
+                        </div>
+                        @LevelHead(count)
+                        @foreach (var row in rows)
+                        {
+                            @LevelRowView(row, VassalTermsView.CustomLevelCells(t, row), issues, index, null, count)
+                        }
+                    }
+                </div>
+
+                <div class="sec">
                     <h4>Generated</h4>
-                    <pre class="code">@AddonBuilder.VassalText(t, catalog)</pre>
+                    <pre class="code">@VassalTermsView.GeneratedText(AddonBuilder.VassalText(t, catalog, Techs))</pre>
                 </div>
                 @(IssueList(issues, "✔ No problems", "A subject type with errors (✖) isn't added to the game."))
             </div>
@@ -242,7 +452,10 @@
             var p = sp;
             var rows = VassalTermsView.BuiltInRows(p, v, catalog, check);
             var editIssues = EditIssues(v.BaseTypeEdits, e => e.Type, p.Key, check.TypeEdits);
-            var changed = VassalTermsView.TypeEditOf(v, p.Key) is not null;
+            var typeEdit = VassalTermsView.TypeEditOf(v, p.Key);
+            var changed = typeEdit is not null;
+            var levelCount = VassalTermsView.SpecialistLevels(p, catalog);
+            var editLevels = SubjectRanges.HasLevelRanges(typeEdit?.Levels);
             <div class="card" @key="(1, p.Key, inputsVersion)">
                 <div class="vhead">
                     @SubjectIcon(p.Icon, "vhi")
@@ -256,18 +469,39 @@
                     }
                 </div>
                 <div class="sec">
-                    <h4>Contribution: allowed range and default</h4>
-                    <div class="muted small mb6">
-                        Only the contribution of built-in types changes here: your range replaces the game's (dashed) for this type. Bar: −75% (overlord pays) · 0 ·
-                        +75% (subject pays); yellow mark = the default an agreement starts at.
-                    </div>
-                    @foreach (var row in rows)
+                    @if (levelCount >= 2)
                     {
-                        @RowView(row, editIssues, -1, p.Key)
+                        <h4 class="hrow">Contribution: range per level <span class="hnote">a range for each level of the specialist</span></h4>
+                        <div class="muted small mb6">
+                            Only the contribution of built-in types changes here: your ranges replace the game's (dashed) for this type, at each level. Bar: −75%
+                            (overlord pays) · 0 · +75% (subject pays); yellow mark = the starting value an agreement starts at. A change keeps every level of every
+                            group, so each level stays as shown.
+                        </div>
+                        @LevelHead(levelCount)
+                        @foreach (var row in rows)
+                        {
+                            @LevelRowView(row, VassalTermsView.BuiltInLevelCells(p, row, v, catalog), editIssues, -1, p.Key, levelCount)
+                        }
+                        @if (changed && !editLevels && typeEdit!.Contribution.Count > 0)
+                        {
+                            <div class="note">Your ranges are from before levels could be changed, so they apply at every level (shown so). Changing a range here gives each level its own.</div>
+                        }
                     }
-                    @if (rows.Any(r => r.Tiered))
+                    else
                     {
-                        <div class="note">tier: the game's range also depends on other conditions, such as the specialist tier. The range shown is the one without them; yours applies at every tier.</div>
+                        <h4>Contribution: allowed range and default</h4>
+                        <div class="muted small mb6">
+                            Only the contribution of built-in types changes here: your range replaces the game's (dashed) for this type. Bar: −75% (overlord pays) · 0 ·
+                            +75% (subject pays); yellow mark = the default an agreement starts at.
+                        </div>
+                        @foreach (var row in rows)
+                        {
+                            @RowView(row, editIssues, -1, p.Key)
+                        }
+                        @if (rows.Any(r => r.Tiered) && !editLevels)
+                        {
+                            <div class="note">tier: the game's range also depends on other conditions, such as the specialist tier. The range shown is the one without them; yours applies at every tier.</div>
+                        }
                     }
                 </div>
                 @(IssueList(editIssues, changed ? "✔ No problems" : "✔ Unchanged: the game's ranges", "A change with errors (✖) isn't added to the game."))
@@ -465,7 +699,7 @@ else
                     "A resource group with errors (✖) isn't added to the game."))
                 <div class="sec">
                     <h4>Generated</h4>
-                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog)</pre>
+                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog, Techs)</pre>
                 </div>
             </div>
         }
@@ -509,7 +743,7 @@ else
                     "A change with errors (✖) isn't added to the game."))
                 <div class="sec">
                     <h4>Generated</h4>
-                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog)</pre>
+                    <pre class="code">@AddonBuilder.VassalText(g, v, catalog, Techs)</pre>
                 </div>
             </div>
         }
@@ -529,6 +763,9 @@ else
     /// <summary>The current game's agreement terms, presets, resource groups and subject icons.</summary>
     [Parameter, EditorRequired] public VassalCatalog Catalog { get; set; } = VassalCatalog.Empty;
 
+    /// <summary>The current game's ethics and modifiers, which the levels and bonuses of subject types are checked against.</summary>
+    [Parameter] public TechAddonCatalog Techs { get; set; } = TechAddonCatalog.Empty;
+
     /// <summary>Resource names and icons (the Marketplace's catalog); keys are shown without it.</summary>
     [Parameter] public MarketCatalog? Market { get; set; }
 
@@ -547,6 +784,8 @@ else
     string? selBuiltInGroup;
 
     bool confirmDelete;
+    bool confirmLevelsOff; // turning the selected custom type's levels off would lose their bonuses or ranges
+    int? confirmLevelCount; // lowering the selected custom type's number of levels to this would lose a level's bonuses or ranges
     bool baseCustom; // "Another range" is chosen for the selected custom group's range for types without one
 
     Picker picker;
@@ -561,7 +800,7 @@ else
     bool disposed;
 
     // The issues of every item, for the settings and catalog they were found for.
-    (VassalTermsSettings Settings, VassalCatalog Catalog, VassalCheck Check)? checkFor;
+    (VassalTermsSettings Settings, VassalCatalog Catalog, TechAddonCatalog Techs, VassalCheck Check)? checkFor;
 
     // Subject icons of the catalog they were loaded from (null while loading or missing); each loads once, off the UI thread.
     readonly Dictionary<string, string?> iconUris = new(StringComparer.OrdinalIgnoreCase);
@@ -613,9 +852,9 @@ else
 
     VassalCheck CheckOf(VassalTermsSettings settings, VassalCatalog catalog)
     {
-        if (checkFor is { } last && ReferenceEquals(last.Settings, settings) && ReferenceEquals(last.Catalog, catalog)) return last.Check;
-        var check = VassalValidator.Check(settings, catalog);
-        checkFor = (settings, catalog, check);
+        if (checkFor is { } last && ReferenceEquals(last.Settings, settings) && ReferenceEquals(last.Catalog, catalog) && ReferenceEquals(last.Techs, Techs)) return last.Check;
+        var check = VassalValidator.Check(settings, catalog, Techs);
+        checkFor = (settings, catalog, Techs, check);
         return check;
     }
 
@@ -759,39 +998,11 @@ else
         var editable = !ReadOnly && (builtInType || allowed) && !unseen;
         var bad = issues.Any(i => i.Level == TechIssueLevel.Error && Same(i.Group, g.Key));
         var changed = builtInType && row.Entry is not null;
+        // A change can also hold level ranges for the group (left from a specialist the type no longer has): the reset takes them out too.
+        var resettable = builtInType && !ReadOnly && (row.Entry is not null || VassalTermsView.HasTypeEntry(VassalTermsView.Vassal(Settings), preset!, g.Key));
         var minOnTop = shown.Min >= shown.Max && shown.Min > 0;
         return @<div class="crow @(allowed && !unseen ? "" : "off") @(bad ? "bad" : "")">
-            <div class="cg">
-                @if (!builtInType)
-                {
-                    <button class="sw sm @(allowed ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(allowed ? "true" : "false")"
-                            aria-label="@($"{g.Name} allowed")" title="@(allowed ? "Allowed: click to not allow it" : "Not allowed: click to allow it")"
-                            disabled="@(ReadOnly || unseen)" @onclick="() => SetAllowed(custom, g, !allowed)"></button>
-                }
-                <div class="cgt">
-                    <div class="gn">
-                        @g.Name
-                        @if (g.Custom && g.Known)
-                        {
-                            <span class="tag t-custom">new group</span>
-                        }
-                    </div>
-                    <div class="gi">
-                        @foreach (var r in g.Resources)
-                        {
-                            <span title="@ResName(r)">@ResImg(r)</span>
-                        }
-                    </div>
-                    @if (!g.Known)
-                    {
-                        <div class="muted small">unknown group</div>
-                    }
-                    else if (!row.Offered)
-                    {
-                        <div class="muted small">only for @VassalTermsView.OnlyForText(g, VassalTermsView.Vassal(Settings), Catalog)</div>
-                    }
-                </div>
-            </div>
+            @GroupColumn(row, custom, builtInType, levels: false)
             <div class="vbar">
                 <span class="trk"></span>
                 <span class="zero"></span>
@@ -805,14 +1016,20 @@ else
                     <b class="dflt" style="@LeftStyle(shown.Default)" title="@($"Default {VassalTermsView.Percent(shown.Default)}")"></b>
                 }
                 <input type="range" class="@(minOnTop ? "top" : "")" min="-75" max="75" step="5" value="@VassalTermsView.ToPercent(shown.Min)"
-                       aria-label="@($"{g.Name} minimum")" disabled="@(!editable)" @oninput="e => SetSide(custom, preset, g, e, max: false)" />
+                       aria-label="@($"{g.Name} minimum")" disabled="@(!editable)" @oninput="e => SetSide(custom, preset, g, 1, e, max: false)" />
                 <input type="range" min="-75" max="75" step="5" value="@VassalTermsView.ToPercent(shown.Max)"
-                       aria-label="@($"{g.Name} maximum")" disabled="@(!editable)" @oninput="e => SetSide(custom, preset, g, e, max: true)" />
+                       aria-label="@($"{g.Name} maximum")" disabled="@(!editable)" @oninput="e => SetSide(custom, preset, g, 1, e, max: true)" />
             </div>
             <div class="nums">
                 @if (unseen)
                 {
-                    <span>not shown for this type</span>
+                    <span>
+                        not shown for this type
+                        @if (resettable)
+                        {
+                            <button class="reset" title="Take its ranges out of the change" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
+                        }
+                    </span>
                 }
                 else
                 {
@@ -836,7 +1053,7 @@ else
                         {
                             <span class="tag t-lock" title="The game's range also depends on other conditions, such as the specialist tier">tier</span>
                         }
-                        @if (!ReadOnly && row.Entry is not null)
+                        @if (resettable)
                         {
                             <button class="reset" title="Back to the game's range and default" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
                         }
@@ -844,6 +1061,215 @@ else
                 }
             </div>
         </div>;
+    }
+
+    // The grid's columns: the group, then one per level.
+    static string LevelColumns(int count) => "--lv: " + Int(count);
+
+    RenderFragment LevelHead(int count)
+    {
+        return @<div class="lhead" style="@LevelColumns(count)">
+            <span></span>
+            @for (var n = 1; n <= count; n++)
+            {
+                <b>@VassalTermsView.LevelName(n)</b>
+            }
+        </div>;
+    }
+
+    // One group's row of the per-level grid of a custom type (custom, its index) or a built-in specialist (preset, its key): the group with its
+    // starting value, then a cell per level. A custom type's row is as the level I one: a group level I doesn't allow isn't allowed at any level.
+    RenderFragment LevelRowView(ContributionRow row, IReadOnlyList<LevelCell> cells, IReadOnlyList<VassalIssue> issues, int custom, string? preset, int count)
+    {
+        var g = row.Group;
+        var unseen = !row.Offered && row.Entry is null;
+        var builtInType = preset is not null;
+        var shown = !unseen && (builtInType || row.Allowed);
+        var editable = !ReadOnly && shown && g.Known; // an unknown group can only be taken out
+        var bad = issues.Any(i => i.Level == TechIssueLevel.Error && Same(i.Group, g.Key));
+        var first = cells[0].Range;
+        var startChanged = builtInType && row.Game is { } game && Math.Abs(game.Default - first.Default) > 1e-9;
+        var reset = !ReadOnly && builtInType && (startChanged || cells.Any(c => c.Changed) || !g.Known);
+        return @<div class="crow3 @(shown ? "" : "off") @(bad ? "bad" : "")" style="@LevelColumns(count)">
+            @GroupColumn(row, custom, builtInType, levels: true, LevelStart(row, first, custom, preset, shown, editable, startChanged, reset))
+            @foreach (var cell in cells)
+            {
+                @LevelCellView(g, cell, custom, preset, shown, editable, unseen)
+            }
+        </div>;
+    }
+
+    // A contribution row's group column: for a custom type the allowed switch (levels: at every level), then the group's name, resources and
+    // notes, then what follows (the grid's starting value).
+    RenderFragment GroupColumn(ContributionRow row, int custom, bool builtInType, bool levels, RenderFragment? more = null)
+    {
+        var g = row.Group;
+        var allowed = row.Allowed;
+        var unseen = !row.Offered && row.Entry is null;
+        return @<div class="cg">
+            @if (!builtInType)
+            {
+                <button class="sw sm @(allowed ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(allowed ? "true" : "false")"
+                        aria-label="@($"{g.Name} allowed")" title="@(allowed ? levels ? "Allowed: click to not allow it at any level" : "Allowed: click to not allow it" : "Not allowed: click to allow it")"
+                        disabled="@(ReadOnly || unseen)" @onclick="() => SetAllowed(custom, g, !allowed)"></button>
+            }
+            <div class="cgt">
+                <div class="gn">
+                    @g.Name
+                    @if (g.Custom && g.Known)
+                    {
+                        <span class="tag t-custom">new group</span>
+                    }
+                </div>
+                <div class="gi">
+                    @foreach (var r in g.Resources)
+                    {
+                        <span title="@ResName(r)">@ResImg(r)</span>
+                    }
+                </div>
+                @if (!g.Known)
+                {
+                    <div class="muted small">unknown group</div>
+                }
+                else if (!row.Offered)
+                {
+                    <div class="muted small">only for @VassalTermsView.OnlyForText(g, VassalTermsView.Vassal(Settings), Catalog)</div>
+                }
+                @more
+            </div>
+        </div>;
+    }
+
+    // A grid row's starting value (level I's), and for a built-in specialist with a change for the group the reset to the game's at every level.
+    RenderFragment LevelStart(ContributionRow row, GroupRange first, int custom, string? preset, bool shown, bool editable, bool changed, bool reset)
+    {
+        var g = row.Group;
+        if (!shown)
+        {
+            if (!reset) return _ => { };
+            return @<span class="drow">
+                <button class="reset" title="Back to the game's ranges at every level" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
+            </span>;
+        }
+        return @<span class="drow" title="@(row.Game is { } reference ? $"The game starts at {VassalTermsView.Percent(reference.Default)}" : null)">
+            start
+            <input class="num @(changed ? "chg" : "")" type="number" min="@VassalTermsView.ToPercent(first.Min)" max="@VassalTermsView.ToPercent(first.Max)" step="5"
+                   value="@VassalTermsView.ToPercent(first.Default)" aria-label="@($"{g.Name} starting value in percent")" disabled="@(!editable)"
+                   @oninput="e => SetDefault(custom, preset, g, first, e, now: false)" @onchange="e => SetDefault(custom, preset, g, first, e, now: true)" />
+            %
+            @if (reset)
+            {
+                <button class="reset" title="@(g.Known ? "Back to the game's ranges at every level" : "Take it out of the change, at every level")" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
+            }
+        </span>;
+    }
+
+    // One level's range of a group: a dual slider (the starting value's mark on level I), the numbers, and for a custom type's later level
+    // "= previous" while it has the previous level's range, else a reset to it. A built-in specialist's cell shows the game's range dashed.
+    RenderFragment LevelCellView(VassalGroupRef g, LevelCell cell, int custom, string? preset, bool shown, bool editable, bool unseen)
+    {
+        var r = cell.Range;
+        var level = cell.Level;
+        var name = VassalTermsView.LevelName(level);
+        var inherited = preset is null && level > 1 && !cell.Explicit;
+        var minOnTop = r.Min >= r.Max && r.Min > 0;
+        return @<div class="lcell @(inherited ? "samec" : "")" data-level="@name">
+            @if (!shown)
+            {
+                <div class="muted small">@(unseen ? level == 1 ? "not shown for this type" : "" : "not allowed")</div>
+            }
+            else
+            {
+                <div class="vbar">
+                    <span class="trk"></span>
+                    <span class="zero"></span>
+                    @if (cell.Game is { } game && !VassalTermsView.IsNotAllowed(game))
+                    {
+                        <span class="gref" style="@SpanStyle(game.Min, game.Max)" title="@($"The game at {name}: {VassalTermsView.RangeText(game)}")"></span>
+                    }
+                    @if (!VassalTermsView.IsNotAllowed(r))
+                    {
+                        <i class="fill" style="@SpanStyle(r.Min, r.Max)"></i>
+                    }
+                    @if (level == 1)
+                    {
+                        <b class="dflt" style="@LeftStyle(r.Default)" title="@($"Starting value {VassalTermsView.Percent(r.Default)}")"></b>
+                    }
+                    <input type="range" class="@(minOnTop ? "top" : "")" min="-75" max="75" step="5" value="@VassalTermsView.ToPercent(r.Min)"
+                           aria-label="@($"{g.Name} {name} minimum")" disabled="@(!editable)" @oninput="e => SetSide(custom, preset, g, level, e, max: false)" />
+                    <input type="range" min="-75" max="75" step="5" value="@VassalTermsView.ToPercent(r.Max)"
+                           aria-label="@($"{g.Name} {name} maximum")" disabled="@(!editable)" @oninput="e => SetSide(custom, preset, g, level, e, max: true)" />
+                </div>
+                <div class="nums2">
+                    <span class="@(cell.Changed ? "y" : "")" title="@(cell.Game is { } reference ? $"The game: {VassalTermsView.RangeText(reference)}" : null)">@VassalTermsView.RangeText(r)</span>
+                    @if (inherited)
+                    {
+                        <span class="lnk">= previous</span>
+                    }
+                    else if (preset is null && level > 1 && !ReadOnly)
+                    {
+                        <button class="reset" title="Back to the previous level's range" @onclick="() => ResetLevel(custom, g.Key, level)">↺</button>
+                    }
+                </div>
+            }
+        </div>;
+    }
+
+    // A liked or disliked ethic of a custom specialist: none, or one of the game's ethics (not the other one), with the chosen ethic's icon.
+    RenderFragment EthicChoice(int index, string current, string other, string label, bool liked)
+    {
+        var info = current.Length > 0 ? Techs.FindEthic(current) : null;
+        return @<label class="f">
+            @label
+            <span class="ethic">
+                @if (info?.IconUri is { } uri)
+                {
+                    <img src="@uri" alt="" />
+                }
+                <select value="@current" disabled="@ReadOnly" @onchange="e => SetEthic(index, e, liked)">
+                    <option value="">— none</option>
+                    @if (current.Length > 0 && info is null)
+                    {
+                        <option value="@current">@(current + " (unknown)")</option>
+                    }
+                    @foreach (var ethic in Techs.Ethics)
+                    {
+                        <option value="@ethic.Key" disabled="@(other.Length > 0 && Same(ethic.Key, other))">@ethic.Name</option>
+                    }
+                </select>
+            </span>
+        </label>;
+    }
+
+    // A term value's chip in a custom type's default terms: the starting value highlighted, a blocked value struck through. A click blocks or
+    // allows it; a chip that can't change (the starting value, a term's last allowed value, or read-only) is only shown, its title saying why.
+    RenderFragment ValueChip(int index, string term, AgreementTermValueInfo value, ValueBlockState state)
+    {
+        var css = "v" + (state.Start ? " start" : "") + (state.Blocked ? " no" : "");
+        var key = value.Key;
+        if (ReadOnly || !state.CanToggle) return @<span class="@css" title="@(state.Reason ?? (state.Blocked ? "Blocked" : "Allowed"))">@value.Name</span>;
+        return @<button class="@css" aria-pressed="@(state.Blocked ? "true" : "false")" aria-label="@((state.Blocked ? "Allow " : "Block ") + value.Name)"
+                        title="@(state.Blocked ? "Blocked: click to allow it" : "Allowed: click to block it")" @onclick="() => ToggleBlocked(index, term, key)">@value.Name</button>;
+    }
+
+    // A blocked key that can't be blocked (see VassalTermsView.UnblockableKeys): a click drops it from the type's blocked values; read-only shows it.
+    RenderFragment UnblockableChip(int index, string key)
+    {
+        var text = key + " · can't be blocked" + (ReadOnly ? "" : " ×");
+        if (ReadOnly) return @<span class="v no" title="Ignored by the build: this value can't be blocked for custom types">@text</span>;
+        return @<button class="v no" aria-label="@("Remove " + key + " from the blocked values")" title="Ignored by the build: click to remove it"
+                        @onclick="() => Unblock(index, key)">@text</button>;
+    }
+
+    // The name of a level's perk for the subject's (or the overlord's) bonuses, with the generated name as the placeholder (blank keeps it).
+    RenderFragment PerkNameInput(int index, SubjectType type, int level, bool overlord, string name)
+    {
+        var generated = VassalTermsView.GeneratedPerkName(type, level, overlord);
+        return @<label class="pname" title="Blank keeps the generated name">
+            Perk name
+            <input class="in" value="@name" placeholder="@generated" aria-label="@($"{VassalTermsView.LevelName(level)}: {(overlord ? "overlord" : "subject")} perk name")"
+                   disabled="@ReadOnly" @oninput="e => SetPerkName(index, level, overlord, e)" />
+        </label>;
     }
 
     // The URI of a subject icon when loaded; otherwise starts loading it and re-renders shortly after it arrives.
@@ -946,6 +1372,8 @@ else
     void ResetSelection()
     {
         confirmDelete = false;
+        confirmLevelsOff = false;
+        confirmLevelCount = null;
         baseCustom = false;
         ClosePicker();
     }
@@ -1033,6 +1461,16 @@ else
         return EditType(index, t => VassalTermsView.SetTerm(t, term, value), now: true);
     }
 
+    // A value blocked or allowed (refused blocks change nothing: see VassalTermsView.BlockState).
+    Task ToggleBlocked(int index, string term, string value)
+    {
+        var catalog = Catalog;
+        return EditType(index, t => VassalTermsView.ToggleBlocked(t, catalog, term, value), now: true);
+    }
+
+    // A blocked key that can't be blocked removed from the type's blocked values.
+    Task Unblock(int index, string key) => EditType(index, t => VassalTermsView.Unblock(t, key), now: true);
+
     Task SetRequirements(int index, ChangeEventArgs e)
     {
         var from = Text(e);
@@ -1055,21 +1493,22 @@ else
         return EditType(custom, t => VassalTermsView.SetAllowed(t, group, allowed), now: true);
     }
 
-    // A custom type's range (custom, its index) or a built-in type's (preset, its key) for a group, edited from the one in force.
-    Task EditRow(int custom, string? preset, VassalGroupRef group, Func<GroupRange, GroupRange> edit, bool now)
+    // A custom type's range (custom, its index) or a built-in type's (preset, its key) for a group at a level, edited from the one in force
+    // there (see VassalTermsView.EditLevelRange and EditTypeLevelRange; level I of other types as before).
+    Task EditRow(int custom, string? preset, VassalGroupRef group, int level, Func<GroupRange, GroupRange> edit, bool now)
     {
         var catalog = Catalog;
         return preset is not null
-            ? Edit(s => VassalTermsView.EditTypeRange(s, catalog, preset, group.Key, edit), now)
-            : EditType(custom, t => VassalTermsView.EditRange(t, group, edit), now);
+            ? Edit(s => VassalTermsView.EditTypeLevelRange(s, catalog, preset, group.Key, level, edit), now)
+            : EditType(custom, t => VassalTermsView.EditLevelRange(t, group, level, edit), now);
     }
 
     // A slider handle moved (5% steps; the other handle is pushed along). Saved after a pause, like typing.
-    Task SetSide(int custom, string? preset, VassalGroupRef group, ChangeEventArgs e, bool max)
+    Task SetSide(int custom, string? preset, VassalGroupRef group, int level, ChangeEventArgs e, bool max)
     {
         if (Int(e) is not { } percent) return Task.CompletedTask;
         var value = percent / 100.0;
-        return EditRow(custom, preset, group, r => max ? VassalTermsView.WithMax(r, value) : VassalTermsView.WithMin(r, value), now: false);
+        return EditRow(custom, preset, group, level, r => max ? VassalTermsView.WithMax(r, value) : VassalTermsView.WithMin(r, value), now: false);
     }
 
     // While typing, a default on the steps within the range is saved; anything else waits until the input is left, then is put on the steps
@@ -1091,13 +1530,101 @@ else
             inputsVersion++;
         }
         if (percent is not { } value) return Task.CompletedTask;
-        return EditRow(custom, preset, group, r => VassalTermsView.WithDefault(r, value / 100.0), now);
+        return EditRow(custom, preset, group, 1, r => VassalTermsView.WithDefault(r, value / 100.0), now);
     }
 
+    // A built-in type back to the game's range for a group (a specialist's at every level).
     Task ResetRow(string preset, string group)
     {
         inputsVersion++;
-        return Edit(s => VassalTermsView.ResetTypeRange(s, preset, group), now: true);
+        var catalog = Catalog;
+        return Edit(s => VassalTermsView.ResetTypeLevels(s, catalog, preset, group), now: true);
+    }
+
+    // A custom type's level back to the previous level's range for a group.
+    Task ResetLevel(int custom, string group, int level)
+    {
+        inputsVersion++;
+        return EditType(custom, t => VassalTermsView.ResetLevelRange(t, group, level), now: true);
+    }
+
+    Task EditBonuses(int index, int level, bool overlord, BonusList.ListEdit e) =>
+        EditType(index, t => VassalTermsView.EditBonuses(t, level, overlord, e.Change), e.Now);
+
+    // Levels go on at once; off asks first when a level has bonuses or ranges of its own (see VassalTermsView.HasLevelData).
+    Task ToggleLevels(int index, SubjectType type)
+    {
+        confirmLevelCount = null;
+        if (type.Levels is null)
+        {
+            confirmLevelsOff = false;
+            return EditType(index, t => VassalTermsView.SetLevels(t, true), now: true);
+        }
+        if (VassalTermsView.HasLevelData(type))
+        {
+            confirmLevelsOff = true;
+            return Task.CompletedTask;
+        }
+        return LevelsOff(index);
+    }
+
+    Task LevelsOff(int index)
+    {
+        confirmLevelsOff = false;
+        inputsVersion++;
+        return EditType(index, t => VassalTermsView.SetLevels(t, false), now: true);
+    }
+
+    // More levels, or fewer losing nothing, at once; fewer losing a level's bonuses or ranges asks first (see VassalTermsView.LosesLevelData).
+    Task SetLevelCount(int index, SubjectType type, ChangeEventArgs e)
+    {
+        if (Int(e) is not { } count) return Task.CompletedTask;
+        confirmLevelsOff = false;
+        if (VassalTermsView.LosesLevelData(type, count))
+        {
+            confirmLevelCount = count;
+            return Task.CompletedTask;
+        }
+        confirmLevelCount = null;
+        return EditType(index, t => VassalTermsView.SetLevelCount(t, count), now: true);
+    }
+
+    Task LowerLevelCount(int index, int count)
+    {
+        confirmLevelCount = null;
+        inputsVersion++;
+        return EditType(index, t => VassalTermsView.SetLevelCount(t, count), now: true);
+    }
+
+    // The select shows the number in force again.
+    void CancelLevelCount()
+    {
+        confirmLevelCount = null;
+        inputsVersion++;
+    }
+
+    // Years are saved as typed (validation reports values the game can't use); other text isn't saved.
+    Task SetYears(int index, int level, ChangeEventArgs e)
+    {
+        if (Double(e) is not { } years)
+        {
+            staleInput = true;
+            return Task.CompletedTask;
+        }
+        return EditType(index, t => VassalTermsView.EditStep(t, level, s => s with { Years = years }), now: false);
+    }
+
+    Task SetEthic(int index, ChangeEventArgs e, bool liked)
+    {
+        var ethic = Text(e);
+        return EditType(index, t => VassalTermsView.EditLevels(t, l => liked ? l with { LikedEthic = ethic } : l with { DislikedEthic = ethic }), now: true);
+    }
+
+    // Saved as typed, like the other names (the build trims it; blank keeps the generated name).
+    Task SetPerkName(int index, int level, bool overlord, ChangeEventArgs e)
+    {
+        var name = Text(e);
+        return EditType(index, t => VassalTermsView.SetPerkName(t, level, overlord, name), now: false);
     }
 
     Task SetGroupName(int index, ChangeEventArgs e)

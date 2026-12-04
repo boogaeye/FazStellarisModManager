@@ -12,14 +12,14 @@ public class AddonBuilderVassalTests
     static readonly string Tab = ((char)9).ToString();
     static readonly string Q = ((char)34).ToString();
 
-    const string Basic = "resource_subsidies_basic";
-    const string Advanced = "resource_subsidies_advanced";
-    const string Strategic = "resource_subsidies_strategic";
-    const string Rare = "resource_subsidies_faz_rare";
-    const string MoreValuesFile = "common/agreement_term_values/01_more_values.txt";
+    internal const string Basic = "resource_subsidies_basic";
+    internal const string Advanced = "resource_subsidies_advanced";
+    internal const string Strategic = "resource_subsidies_strategic";
+    internal const string Rare = "resource_subsidies_faz_rare";
+    internal const string MoreValuesFile = "common/agreement_term_values/01_more_values.txt";
 
     // The base game's terms in the game's order, and the values and the icon the mockup's example uses.
-    const string Terms = """
+    internal const string Terms = """
         specialist_type = { term_type = specialist_type hidden = yes }
         subject_integration = { term_type = discrete }
         subject_diplomacy = { term_type = discrete }
@@ -34,7 +34,7 @@ public class AddonBuilderVassalTests
         subject_loyalty = { term_type = discrete hidden = yes }
         """;
 
-    const string MoreValues = """
+    internal const string MoreValues = """
         subject_can_be_integrated = { term = subject_integration }
         subject_can_not_be_integrated = { term = subject_integration }
         subject_can_do_diplomacy_but_not_vote = { term = subject_diplomacy }
@@ -45,7 +45,7 @@ public class AddonBuilderVassalTests
         subject_ideological_freedom = { term = subject_ideology }
         """;
 
-    const string MoreSprites = """
+    internal const string MoreSprites = """
         spriteTypes = {
         	spriteType = {
         		name = "GFX_diplomacy_status_is_satrapy"
@@ -99,7 +99,7 @@ public class AddonBuilderVassalTests
 
     // The mockup's example: a Mining Concession copied from Tributary, and a Rare group shown for it and for Vassal. The terms are listed out of
     // order on purpose.
-    static readonly SubjectType Mining = new("preset_faz_mining_concession", "Mining Concession",
+    internal static readonly SubjectType Mining = new("preset_faz_mining_concession", "Mining Concession",
         "The subject keeps its sovereignty but its mines answer to the overlord.", "Ore flows upward; protection flows down.",
         "GFX_diplomacy_status_is_satrapy", "preset_tributary",
         Terms: new Dictionary<string, string>
@@ -116,12 +116,12 @@ public class AddonBuilderVassalTests
         Contribution: [new(Basic, 0.15, 0.6, 0.3), new(Advanced, 0, 0.3), new(Strategic, 0.15, 0.75, 0.45), new(Rare, 0, 0.5, 0.25)],
         RequirementsFrom: "preset_tributary", OverlordWeight: 60, SubjectWeight: 40);
 
-    static readonly ResourceGroup RareGroup = new(Rare, "Rare", ["sr_zro", "sr_dark_matter", "sr_living_metal", "nanites"],
+    internal static readonly ResourceGroup RareGroup = new(Rare, "Rare", ["sr_zro", "sr_dark_matter", "sr_living_metal", "nanites"],
         Weight: 2, BaseMin: 0, BaseMax: 0, ShownFor: ["preset_faz_mining_concession", "preset_vassal"]);
 
     static VassalTermsSettings Example() => new(Types: [Mining], Groups: [RareGroup]);
 
-    static readonly string MiningText = MarketFixture.LfText("""
+    internal static readonly string MiningText = MarketFixture.LfText("""
         preset_faz_mining_concession = {
         	icon = "GFX_diplomacy_status_is_satrapy"
         	term_data = {
@@ -591,7 +591,7 @@ public class AddonBuilderVassalTests
     public void VassalText_is_one_custom_types_or_groups_block()
     {
         Assert.Equal(MiningText, AddonBuilder.VassalText(Mining, Files));
-        Assert.Equal(RareText, AddonBuilder.VassalText(RareGroup, Example(), Files));
+        Assert.Equal(RareText, AddonBuilder.VassalText(RareGroup, Example(), Files, TechAddonCatalog.Empty));
         Assert.Contains("icon = " + Q + Q, AddonBuilder.VassalText(Mining with { Icon = "" }, Files)); // written even with errors
     }
 
@@ -617,14 +617,14 @@ public class AddonBuilderVassalTests
             		modifier = { set = 0 agreement_preset = preset_faz_outpost } # Faz Addons
             	}
             }
-            """) + Lf, AddonBuilder.VassalText(Files.FindGroup(Basic)!, Everything(), Files));
+            """) + Lf, AddonBuilder.VassalText(Files.FindGroup(Basic)!, Everything(), Files, TechAddonCatalog.Empty));
         Assert.StartsWith(MarketFixture.LfText("""
             resource_subsidies_strategic = {
             	…
             	subsidy_multiplier = 1.25
             	resource_min = {
-            """), AddonBuilder.VassalText(Files.FindGroup(Strategic)!, Everything(), Files));
-        Assert.Equal("resource_subsidies_basic = {" + Lf + Tab + "…" + Lf + "}" + Lf, AddonBuilder.VassalText(Files.FindGroup(Basic)!, new VassalTermsSettings(), Files));
+            """), AddonBuilder.VassalText(Files.FindGroup(Strategic)!, Everything(), Files, TechAddonCatalog.Empty));
+        Assert.Equal("resource_subsidies_basic = {" + Lf + Tab + "…" + Lf + "}" + Lf, AddonBuilder.VassalText(Files.FindGroup(Basic)!, new VassalTermsSettings(), Files, TechAddonCatalog.Empty));
     }
 
     // ---- The settings

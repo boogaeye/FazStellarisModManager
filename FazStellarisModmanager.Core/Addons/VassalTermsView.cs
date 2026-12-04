@@ -29,8 +29,29 @@ public sealed record ContributionRow(VassalGroupRef Group, GroupRange? Entry, Gr
     public bool Allowed => !VassalTermsView.IsNotAllowed(Shown);
 }
 
+/// <summary>
+/// One cell of the per-level contribution grid of a specialist type: the range at <see cref="Level"/> (its <see cref="GroupRange.Default"/> is
+/// level I's starting value), whether the level has a range of its own (level I: the type has an entry; a later level: else it has the
+/// previous level's, or for a built-in type the game's) and, for a built-in type, the game's range at that level (null for custom types).
+/// </summary>
+public sealed record LevelCell(int Level, GroupRange Range, bool Explicit, GroupRange? Game = null)
+{
+    /// <summary>The range differs from the game's at this level (built-in types; the starting value doesn't count).</summary>
+    public bool Changed => Game is { } game && !VassalTermsView.SameSpan(Range, game);
+}
+
 /// <summary>A visible discrete term a custom type sets, with the values it may use (not locked to a preset), in the game's order.</summary>
 public sealed record TermChoice(AgreementTermInfo Term, IReadOnlyList<AgreementTermValueInfo> Values);
+
+/// <summary>
+/// A term value's chip in a custom type's default terms: whether the type blocks it, whether it is the type's starting value of the term, and
+/// why a click can't change it (null when it can: allowing always can).
+/// </summary>
+public sealed record ValueBlockState(bool Blocked, bool Start, string? Reason)
+{
+    /// <summary>A click blocks or allows the value.</summary>
+    public bool CanToggle => Reason is null;
+}
 
 /// <summary>A choice of subject type for a list: its key, the label shown and whether it is a custom type.</summary>
 public sealed record TypeChoice(string Key, string Label, bool Custom);
@@ -62,6 +83,18 @@ public static class VassalTermsView
 
     /// <summary>The most resources the picker shows.</summary>
     public const int MaxResults = 40;
+
+    /// <summary>Why a term's starting value can't be blocked (see <see cref="BlockState"/>).</summary>
+    public const string StartCantBeBlocked = "The starting value can't be blocked.";
+
+    /// <summary>Why a term's last allowed value can't be blocked (see <see cref="BlockState"/>).</summary>
+    public const string LastCantBeBlocked = "A term keeps at least one allowed value.";
+
+    /// <summary>Why a value that isn't one of the term's values custom types can block can't be blocked (see <see cref="BlockState"/>).</summary>
+    public const string CantBeBlocked = "This value can't be blocked.";
+
+    /// <summary>The heading of the preview's lines a type adds to the game's term values (see <see cref="GeneratedText"/>).</summary>
+    public const string GameLinesHeading = "Lines added to the game's term values";
 
     const string Minus = "−";
     const string TypeFallbackSlug = "subject_type";
@@ -206,7 +239,9 @@ public static class VassalTermsView
     /// generated key, its icon (else <see cref="DefaultIcon"/>), texts, visible terms (unknown, hidden and locked values left out), AI weights
     /// and whether the AI proposes it, its requirements, and its contribution in force (its change's range, else the game's) for every group a
     /// new type is shown (custom groups only when they can be built), with the defaults it starts at kept within each range. Groups it may not
-    /// use (0 to 0) get no entry.
+    /// use (0 to 0) get no entry. It blocks the values it can block whose possible excludes the built-in type (see
+    /// <see cref="AgreementTermValueInfo.NotAllowedFor"/>; in the order of <see cref="TermChoices"/>), but the values the type starts at, and
+    /// keeps its full diplomatic weight when the game's diplomatic weight value (<see cref="VassalValidator.DiplomaticWeightValue"/>) excludes it.
     /// </summary>
     public static SubjectType NewType(VassalTermsSettings settings, VassalCatalog catalog, PresetInfo? source, VassalCheck? check = null)
     {
@@ -220,7 +255,7 @@ public static class VassalTermsView
                 && SameKey(value.Term ?? "", term.Key))
                 terms[term.Key] = value.Key;
 
-        check ??= VassalValidator.Check(settings, catalog);
+        check ??= VassalValidator.Check(settings, catalog, TechAddonCatalog.Empty); // only the groups' issues are used here, and they don't depend on techs
         var groups = settings.Groups ?? [];
         var buildable = groups.Where((_, i) => i < check.Groups.Count && check.Groups[i].All(x => x.Level != TechIssueLevel.Error))
             .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -231,6 +266,12 @@ public static class VassalTermsView
             if (!row.Group.Known || (row.Group.Custom && !buildable.Contains(row.Group.Key)) || !row.Group.OfferedTo("") || IsNotAllowed(row.Shown)) continue;
             contribution.Add(row.Shown);
         }
+        // What the game keeps from the source: the values whose possible excludes it, but those it starts at, and its −50% diplomatic weight.
+        var starts = source.DiscreteTerms.Select(t => t.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var blocked = TermChoices(catalog).SelectMany(c => c.Values)
+            .Where(v => NotAllowedFor(v, source.Key) && !starts.Contains(v.Key))
+            .Select(v => v.Key)
+            .ToList();
         return new SubjectType(
             UniqueKey(TypeKeyFor(name), settings, catalog), name, source.Description, source.Flavor,
             source.Icon is { } icon && catalog.FindSprite(icon) is not null ? icon : DefaultIcon(catalog),
@@ -241,10 +282,18 @@ public static class VassalTermsView
             PlayersCanPick: true,
             AiProposes: source.AiProposes,
             OverlordWeight: source.OverlordWeight ?? DefaultWeight,
-            SubjectWeight: source.SubjectWeight ?? DefaultWeight);
+            SubjectWeight: source.SubjectWeight ?? DefaultWeight,
+            Blocked: blocked.Count == 0 ? null : blocked,
+            FullDiplomaticWeight: catalog.FindTermValue(VassalValidator.DiplomaticWeightValue) is { } weight && NotAllowedFor(weight, source.Key));
     }
 
-    /// <summary>A copy of a custom type named "Copy of …" with a unique generated key, copied from it, and everything else the same.</summary>
+    // The value's possible excludes the preset (any case).
+    static bool NotAllowedFor(AgreementTermValueInfo value, string preset) => value.NotAllowedFor.Any(p => SameKey(p, preset));
+
+    /// <summary>
+    /// A copy of a custom type named "Copy of …" with a unique generated key, copied from it, and everything else the same (its blocked values
+    /// and full diplomatic weight included).
+    /// </summary>
     public static SubjectType CopyType(VassalTermsSettings settings, VassalCatalog catalog, SubjectType source)
     {
         var name = CopyPrefix + (source.Name.Trim().Length > 0 ? source.Name : source.Key);
@@ -272,23 +321,70 @@ public static class VassalTermsView
     public static string? TermValue(SubjectType type, string term) =>
         (type.Terms ?? new Dictionary<string, string>()).FirstOrDefault(kv => SameKey(kv.Key, term)).Value;
 
-    /// <summary>The terms a custom type sets: visible discrete terms of the game (not Contribution), each with its values not locked to a preset.</summary>
+    /// <summary>
+    /// The terms a custom type sets: visible discrete terms of the game (not Contribution), each with its values not locked to a preset (the
+    /// values it can block, see <see cref="VassalValidator.IsBlockable"/>).
+    /// </summary>
     public static IReadOnlyList<TermChoice> TermChoices(VassalCatalog catalog) =>
         catalog.Terms
             .Where(t => !t.Hidden && !t.IsResource)
-            .Select(t => new TermChoice(t, t.Values.Where(v => !v.Locked).ToList()))
+            .Select(t => new TermChoice(t, t.Values.Where(v => VassalValidator.IsBlockable(catalog, v.Key)).ToList()))
             .ToList();
+
+    // ---- Blocked term values ----
+
+    /// <summary>
+    /// The chip of a value of <paramref name="term"/> for a custom type (any case): blocked or not, its starting value of the term or not, and
+    /// whether a click can change that. A blocked value can always be allowed. Blocking is refused for the starting value, for the term's last
+    /// value left allowed (of those it can block: see <see cref="VassalValidator.IsBlockable"/>), and for a value that isn't one of those.
+    /// </summary>
+    public static ValueBlockState BlockState(SubjectType type, VassalCatalog catalog, string term, string value)
+    {
+        var blocked = IsBlocked(type, value);
+        var start = TermValue(type, term) is { } current && SameKey(current, value);
+        if (blocked) return new ValueBlockState(true, start, null);
+        if (catalog.FindTermValue(value) is not { Term: { } own } || !SameKey(own, term) || !VassalValidator.IsBlockable(catalog, value))
+            return new ValueBlockState(false, start, CantBeBlocked);
+        if (start) return new ValueBlockState(false, true, StartCantBeBlocked);
+        var othersAllowed = catalog.FindTerm(term)!.Values.Any(v => !SameKey(v.Key, value) && VassalValidator.IsBlockable(catalog, v.Key) && !IsBlocked(type, v.Key));
+        return new ValueBlockState(false, false, othersAllowed ? null : LastCantBeBlocked);
+    }
+
+    /// <summary>
+    /// The custom type with a value of <paramref name="term"/> blocked (its catalog key added last) or, when it is blocked, allowed (taken out
+    /// in any case; none left gives null); the same type when blocking is refused (see <see cref="BlockState"/>).
+    /// </summary>
+    public static SubjectType ToggleBlocked(SubjectType type, VassalCatalog catalog, string term, string value)
+    {
+        var state = BlockState(type, catalog, term, value);
+        if (state.Blocked)
+            return type with { Blocked = type.Blocked!.Where(k => !SameKey(k, value)).ToList() is { Count: > 0 } left ? left : null };
+        return state.CanToggle ? type with { Blocked = [.. type.Blocked ?? [], catalog.FindTermValue(value)!.Key] } : type;
+    }
+
+    /// <summary>How many values a custom type blocks, each once (any case), counting only those it can block (see <see cref="VassalValidator.IsBlockable"/>).</summary>
+    public static int BlockedCount(SubjectType type, VassalCatalog catalog) =>
+        (type.Blocked ?? []).Where(k => VassalValidator.IsBlockable(catalog, k)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    /// <summary>
+    /// The keys a type lists as blocked that can't be blocked (see <see cref="VassalValidator.IsBlockable"/>: the mod defining them was removed,
+    /// they became locked, their term is hidden…), each once (any case), in <see cref="SubjectType.Blocked"/> order. The build skips them and the
+    /// type has a warning for each; <see cref="Unblock"/> clears it.
+    /// </summary>
+    public static IReadOnlyList<string> UnblockableKeys(SubjectType type, VassalCatalog catalog) =>
+        (type.Blocked ?? []).Where(k => !string.IsNullOrWhiteSpace(k) && !VassalValidator.IsBlockable(catalog, k))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The type without <paramref name="key"/> in its blocked values (any case; none left gives null).</summary>
+    public static SubjectType Unblock(SubjectType type, string key) =>
+        type with { Blocked = (type.Blocked ?? []).Where(k => !SameKey(k, key)).ToList() is { Count: > 0 } left ? left : null };
+
+    static bool IsBlocked(SubjectType type, string value) => (type.Blocked ?? []).Any(k => SameKey(k, value));
 
     // ---- Contribution ranges ----
 
-    /// <summary>A fraction on the game's contribution steps: the nearest multiple of 5% between -75% and 75% (never -0).</summary>
-    public static double Snap(double fraction)
-    {
-        if (!double.IsFinite(fraction)) return 0;
-        var clamped = Math.Clamp(fraction, VassalCatalog.MinContribution, VassalCatalog.MaxContribution);
-        var snapped = Math.Round(Math.Round(clamped / VassalCatalog.ContributionStep) * VassalCatalog.ContributionStep, 2);
-        return snapped == 0 ? 0 : snapped;
-    }
+    /// <summary>A fraction on the game's contribution steps: the nearest multiple of 5% between -75% and 75% (never -0; see <see cref="SubjectRanges.Snap"/>).</summary>
+    public static double Snap(double fraction) => SubjectRanges.Snap(fraction);
 
     /// <summary>A whole percentage as a fraction on the game's steps (see <see cref="Snap"/>).</summary>
     public static double FromPercent(double percent) => Snap(percent / 100);
@@ -320,12 +416,15 @@ public static class VassalTermsView
         return range with { Min = low, Max = high, Default = Math.Clamp(Snap(value), low, high) };
     }
 
-    /// <summary>0 to 0: agreements can't use the group.</summary>
-    public static bool IsNotAllowed(GroupRange range) => Math.Abs(range.Min) < Tolerance && Math.Abs(range.Max) < Tolerance;
+    /// <summary>0 to 0: agreements can't use the group (see <see cref="SubjectRanges.IsNotAllowed"/>).</summary>
+    public static bool IsNotAllowed(GroupRange range) => SubjectRanges.IsNotAllowed(range);
 
     /// <summary>The same range and default at the game's precision.</summary>
-    public static bool SameRange(GroupRange a, GroupRange b) =>
-        SameKey(a.Group, b.Group) && Math.Abs(a.Min - b.Min) < Tolerance && Math.Abs(a.Max - b.Max) < Tolerance && Math.Abs(a.Default - b.Default) < Tolerance;
+    public static bool SameRange(GroupRange a, GroupRange b) => SameSpan(a, b) && Math.Abs(a.Default - b.Default) < Tolerance;
+
+    /// <summary>The same range at the game's precision, whatever the defaults.</summary>
+    public static bool SameSpan(GroupRange a, GroupRange b) =>
+        SameKey(a.Group, b.Group) && Math.Abs(a.Min - b.Min) < Tolerance && Math.Abs(a.Max - b.Max) < Tolerance;
 
     /// <summary>The range a group gets for a type, from <paramref name="min"/> and <paramref name="max"/> (on the steps, ordered) with the default kept within.</summary>
     public static GroupRange Range(string group, double min, double max, double @default = 0)
@@ -362,7 +461,7 @@ public static class VassalTermsView
     public static IReadOnlyList<VassalGroupRef> GroupRefs(VassalTermsSettings settings, VassalCatalog catalog, IReadOnlyList<GroupRange>? entries = null,
         VassalCheck? check = null)
     {
-        check ??= VassalValidator.Check(settings, catalog);
+        check ??= VassalValidator.Check(settings, catalog, TechAddonCatalog.Empty); // only the groups' issues are used here, and they don't depend on techs
         var refs = catalog.Groups.Select(g => BuiltInRef(g, settings)).ToList();
         var groups = settings.Groups ?? [];
         for (var i = 0; i < groups.Count; i++)
@@ -408,32 +507,31 @@ public static class VassalTermsView
             .Select(g =>
             {
                 var entry = Entry(edit?.Contribution, g.Key);
-                var (game, tiered) = GameRange(preset, g, catalog);
+                var (game, tiered) = GameRangeOf(preset, g, catalog);
                 return new ContributionRow(g, entry, entry ?? game, game, tiered, g.OfferedTo(preset.Key));
             })
             .ToList();
     }
 
-    // A built-in type's range in a group in the game, on the steps, with the default it starts at kept within; a custom group's base.
-    static (GroupRange Range, bool Tiered) GameRange(PresetInfo preset, VassalGroupRef g, VassalCatalog catalog)
+    // A built-in type's range in a group in the game (see SubjectRanges.GameRange), and whether it depends on more; a custom group's base.
+    static (GroupRange Range, bool Tiered) GameRangeOf(PresetInfo preset, VassalGroupRef g, VassalCatalog catalog)
     {
-        var start = preset.ResourceTerms.LastOrDefault(t => SameKey(t.Group, g.Key))?.Value ?? 0;
-        if (g.Custom || catalog.FindGroup(g.Key) is not { } info) return (Range(g.Key, g.BaseMin, g.BaseMax, start), false);
-        var range = info.RangeFor(preset.Key);
-        return (Range(g.Key, range.Min, range.Max, start), range.Tiered);
+        if (g.Custom || catalog.FindGroup(g.Key) is not { } info) return (Range(g.Key, g.BaseMin, g.BaseMax, SubjectRanges.StartTerm(preset, g.Key)), false);
+        return (SubjectRanges.GameRange(preset, info), info.RangeFor(preset.Key).Tiered);
     }
 
     /// <summary>
     /// The custom type allowed a group or not. Allowed: the type gets the full range, starting at 0. Not allowed: its entry goes, except for a
-    /// custom group whose base allows it, where it gets 0 to 0.
+    /// custom group whose base allows it, where it gets 0 to 0; its levels' ranges for it go too.
     /// </summary>
     public static SubjectType SetAllowed(SubjectType type, VassalGroupRef group, bool allowed)
     {
         if (allowed) return type with { Contribution = SetEntry(type.Contribution, Range(group.Key, VassalCatalog.MinContribution, VassalCatalog.MaxContribution)) };
         var without = RemoveEntry(type.Contribution, group.Key);
+        var cleared = EditLevelEntries(type, e => RemoveEntry(e, group.Key));
         return group.Custom && group.Known && !IsNotAllowed(Range(group.Key, group.BaseMin, group.BaseMax))
-            ? type with { Contribution = SetEntry(without, new GroupRange(group.Key, 0, 0)) }
-            : type with { Contribution = without };
+            ? cleared with { Contribution = SetEntry(without, new GroupRange(group.Key, 0, 0)) }
+            : cleared with { Contribution = without };
     }
 
     /// <summary>The custom type's range for a group edited, starting from the one in force (see <see cref="CustomRows"/>).</summary>
@@ -460,7 +558,10 @@ public static class VassalTermsView
             : SetTypeEntries(settings, preset, e => SetEntry(e, range));
     }
 
-    /// <summary>The built-in type back to the game's range for a group: its change's entry goes, and the change with its last one.</summary>
+    /// <summary>
+    /// The built-in type back to the game's range for a group at level I: its change's entry goes, and the change with its last one unless it
+    /// has level ranges.
+    /// </summary>
     public static AddonSettings ResetTypeRange(AddonSettings settings, string preset, string group) =>
         TypeEditOf(Vassal(settings), preset) is null ? settings : SetTypeEntries(settings, preset, e => RemoveEntry(e, group) ?? []);
 
@@ -470,7 +571,7 @@ public static class VassalTermsView
             var edits = (v.BaseTypeEdits ?? []).ToList();
             var i = edits.FindIndex(e => SameKey(e.Type, preset));
             var entries = edit(i >= 0 ? edits[i].Contribution ?? [] : []);
-            if (entries.Count == 0)
+            if (entries.Count == 0 && (i < 0 || !HasLevelRanges(edits[i])))
             {
                 if (i >= 0) edits.RemoveAt(i);
             }
@@ -478,6 +579,330 @@ public static class VassalTermsView
             else edits.Add(new TypeEdit(preset, entries));
             return v with { BaseTypeEdits = edits.Count == 0 ? null : edits };
         });
+
+    // ---- Bonuses ----
+
+    /// <summary>A modifier named …_mult, whose value the game shows in percent (as for tech effects); its bonus is typed in percent too.</summary>
+    public static bool IsPercent(string modifier) => modifier.EndsWith("_mult", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The value a new bonus gets: 10% for a …_mult modifier, else 1.</summary>
+    public static double NewBonusValue(string modifier) => IsPercent(modifier) ? 0.1 : 1;
+
+    /// <summary>A bonus's value for its input: in percent for a …_mult modifier ("10" for 0.1), else as it is; up to 4 decimals, never "-0".</summary>
+    public static string BonusInput(Bonus bonus) => Number(IsPercent(bonus.Modifier) ? bonus.Value * 100 : bonus.Value);
+
+    /// <summary>The value typed into a bonus's input (see <see cref="BonusInput"/>): from percent for a …_mult modifier.</summary>
+    public static double BonusFromInput(string modifier, double typed) => IsPercent(modifier) ? typed / 100 : typed;
+
+    /// <summary>The bonuses a custom type has always on, for the subject and the overlord (not its levels').</summary>
+    public static int BonusCount(SubjectType type) => (type.SubjectBonuses?.Count ?? 0) + (type.OverlordBonuses?.Count ?? 0);
+
+    /// <summary>
+    /// One of a custom type's bonus lists: at <paramref name="level"/> 0 the bonuses always on, else that level's (1 to 3), for the subject or
+    /// the overlord; none when it has no such level.
+    /// </summary>
+    public static IReadOnlyList<Bonus> Bonuses(SubjectType type, int level, bool overlord)
+    {
+        if (level <= 0) return (overlord ? type.OverlordBonuses : type.SubjectBonuses) ?? [];
+        var steps = type.Levels?.Steps ?? [];
+        return level > steps.Count ? [] : (overlord ? steps[level - 1].Overlord : steps[level - 1].Subject) ?? [];
+    }
+
+    /// <summary>The custom type with one of its bonus lists edited (see <see cref="Bonuses"/>; no bonuses left gives null); the same type for a level it hasn't.</summary>
+    public static SubjectType EditBonuses(SubjectType type, int level, bool overlord, Func<IReadOnlyList<Bonus>, IReadOnlyList<Bonus>> edit)
+    {
+        if (level > LevelCount(type)) return type;
+        var list = edit(Bonuses(type, level, overlord)) is { Count: > 0 } edited ? edited : null;
+        if (level <= 0) return overlord ? type with { OverlordBonuses = list } : type with { SubjectBonuses = list };
+        return EditStep(type, level, s => overlord ? s with { Overlord = list } : s with { Subject = list });
+    }
+
+    /// <summary>The bonuses with one for <paramref name="modifier"/> added last, with <see cref="NewBonusValue"/>.</summary>
+    public static IReadOnlyList<Bonus> AddBonus(IReadOnlyList<Bonus> bonuses, string modifier) => [.. bonuses, new Bonus(modifier, NewBonusValue(modifier))];
+
+    /// <summary>The bonuses with the one at <paramref name="index"/> edited; the same list when there is none.</summary>
+    public static IReadOnlyList<Bonus> SetBonus(IReadOnlyList<Bonus> bonuses, int index, Func<Bonus, Bonus> edit)
+    {
+        if (index < 0 || index >= bonuses.Count) return bonuses;
+        var list = bonuses.ToList();
+        list[index] = edit(list[index]);
+        return list;
+    }
+
+    /// <summary>The bonuses without the one at <paramref name="index"/>; the same list when there is none.</summary>
+    public static IReadOnlyList<Bonus> RemoveBonus(IReadOnlyList<Bonus> bonuses, int index) =>
+        index < 0 || index >= bonuses.Count ? bonuses : bonuses.Where((_, i) => i != index).ToList();
+
+    // ---- Specialist levels ----
+
+    /// <summary>The years at 100 loyalty a new level takes from the previous one, as for the game's specialists: 10 for level II, 30 for level III (0 for level I).</summary>
+    public static double DefaultYears(int level) => level switch { 2 => 10, 3 => 30, _ => 0 };
+
+    /// <summary>The number of levels of a custom type (0 without levels).</summary>
+    public static int LevelCount(SubjectType type) => type.Levels?.Steps?.Count ?? 0;
+
+    /// <summary>
+    /// The custom type with levels on: a specialist with the first specialist icon, no liked or disliked ethic and the game's three levels
+    /// (see <see cref="DefaultYears"/>) without bonuses or ranges of their own; the same type when it has levels. Off: no levels.
+    /// </summary>
+    public static SubjectType SetLevels(SubjectType type, bool on)
+    {
+        if (!on) return type.Levels is null ? type : type with { Levels = null };
+        if (type.Levels is not null) return type;
+        var steps = Enumerable.Range(1, SubjectRanges.MaxLevels).Select(n => new SubjectLevel(DefaultYears(n))).ToList();
+        return type with { Levels = new SubjectLevels(VassalValidator.SpecialistIcons[0], Steps: steps) };
+    }
+
+    /// <summary>Turning the levels off loses something: a level has bonuses, or a level after the first has ranges of its own.</summary>
+    public static bool HasLevelData(SubjectType type) => (type.Levels?.Steps ?? []).Where(StepHasData).Any();
+
+    /// <summary>
+    /// <see cref="SetLevelCount"/> with <paramref name="count"/> loses something: a level it takes away has bonuses or ranges of its own (see
+    /// <see cref="HasLevelData"/>). Level I always stays.
+    /// </summary>
+    public static bool LosesLevelData(SubjectType type, int count) =>
+        (type.Levels?.Steps ?? []).Where((s, i) => i >= Math.Clamp(count, 1, SubjectRanges.MaxLevels) && StepHasData(s, i)).Any();
+
+    // A level (index 0 is level I) has bonuses, or (after level I, whose ranges are the type's own) ranges of its own.
+    static bool StepHasData(SubjectLevel step, int index) =>
+        (step.Subject?.Count ?? 0) + (step.Overlord?.Count ?? 0) + (index > 0 ? step.Contribution?.Count ?? 0 : 0) > 0;
+
+    /// <summary>
+    /// The custom type with 1 to <see cref="SubjectRanges.MaxLevels"/> levels: levels added get <see cref="DefaultYears"/>, levels taken away go
+    /// with their bonuses and ranges; the same type without levels.
+    /// </summary>
+    public static SubjectType SetLevelCount(SubjectType type, int count)
+    {
+        if (type.Levels is not { } levels) return type;
+        var n = Math.Clamp(count, 1, SubjectRanges.MaxLevels);
+        var steps = (levels.Steps ?? []).Take(n).ToList();
+        while (steps.Count < n) steps.Add(new SubjectLevel(DefaultYears(steps.Count + 1)));
+        return type with { Levels = levels with { Steps = steps } };
+    }
+
+    /// <summary>The custom type's levels edited (icon, liked and disliked ethic); the same type without levels.</summary>
+    public static SubjectType EditLevels(SubjectType type, Func<SubjectLevels, SubjectLevels> edit) =>
+        type.Levels is { } levels ? type with { Levels = edit(levels) } : type;
+
+    /// <summary>The custom type's level <paramref name="level"/> (1 to 3) edited; the same type when it hasn't that level.</summary>
+    public static SubjectType EditStep(SubjectType type, int level, Func<SubjectLevel, SubjectLevel> edit)
+    {
+        if (type.Levels is not { Steps: { } steps } levels || level < 1 || level > steps.Count) return type;
+        var list = steps.ToList();
+        list[level - 1] = edit(list[level - 1]);
+        return type with { Levels = levels with { Steps = list } };
+    }
+
+    /// <summary>
+    /// The custom type with the name of a level's perk for the subject's (or the overlord's) bonuses set as typed (the build trims it; blank
+    /// gives the generated name); the same type when it hasn't that level.
+    /// </summary>
+    public static SubjectType SetPerkName(SubjectType type, int level, bool overlord, string name) =>
+        EditStep(type, level, s => overlord ? s with { OverlordPerk = name } : s with { SubjectPerk = name });
+
+    /// <summary>The name a level's perk gets while its name is blank (see <see cref="VassalValidator.PerkName"/>): its name input's placeholder.</summary>
+    public static string GeneratedPerkName(SubjectType type, int level, bool overlord) =>
+        VassalValidator.PerkName(SetPerkName(type, level, overlord, ""), level, overlord);
+
+    /// <summary>
+    /// A custom type's row of the per-level grid: level I's range in force (see <see cref="CustomRows"/>), then each further level's range as
+    /// <see cref="SubjectRanges.At"/> gives it from that one: its own entry, else the previous level's, all with level I's starting value. A
+    /// level I range of 0 to 0 is the range at every level, and the levels' entries for the group are ignored (not explicit). Only level I
+    /// without levels.
+    /// </summary>
+    public static IReadOnlyList<LevelCell> CustomLevelCells(SubjectType type, ContributionRow row)
+    {
+        var steps = type.Levels?.Steps ?? [];
+        var key = row.Group.Key;
+        var ignored = row.Entry is not null && !row.Allowed;
+        var cells = new List<LevelCell> { new(1, row.Shown, row.Entry is not null) };
+        for (var n = 2; n <= Math.Min(steps.Count, SubjectRanges.MaxLevels); n++)
+            cells.Add(new LevelCell(n, SubjectRanges.At([row.Shown], steps, key, n) ?? row.Shown, !ignored && Entry(steps[n - 1].Contribution, key) is not null));
+        return cells;
+    }
+
+    /// <summary>
+    /// The custom type's range for a group at a level edited, starting from the one in force there (see <see cref="CustomLevelCells"/>). Level I
+    /// is edited as in <see cref="EditRange"/>. A later level gets an entry of its own (with no starting value, which levels don't have), and
+    /// level I one when it has none (what it gets without one), as levels can only change the groups level I allows. The same type for a level
+    /// it hasn't.
+    /// </summary>
+    public static SubjectType EditLevelRange(SubjectType type, VassalGroupRef group, int level, Func<GroupRange, GroupRange> edit)
+    {
+        if (level <= 1) return EditRange(type, group, edit);
+        if (level > Math.Min(LevelCount(type), SubjectRanges.MaxLevels)) return type;
+        var first = Entry(type.Contribution, group.Key);
+        var start = first is null ? type with { Contribution = SetEntry(type.Contribution, WithoutEntry(group)) } : type;
+        var levelI = first ?? WithoutEntry(group);
+        var current = CustomLevelCells(start, new ContributionRow(group, levelI, levelI, null, false, true))[level - 1].Range;
+        var range = edit(current) with { Group = group.Key, Default = 0 };
+        return EditStep(start, level, s => s with { Contribution = SetEntry(s.Contribution, range) });
+    }
+
+    /// <summary>The custom type's level back to the previous level's range for a group: that level's entry goes (none left gives null). Level I can't be.</summary>
+    public static SubjectType ResetLevelRange(SubjectType type, string group, int level) =>
+        level <= 1 || Entry(type.Levels?.Steps is { } steps && level <= steps.Count ? steps[level - 1].Contribution : null, group) is null
+            ? type
+            : EditStep(type, level, s => s with { Contribution = RemoveEntry(s.Contribution, group) });
+
+    // ---- Built-in specialists ----
+
+    /// <summary>
+    /// How many levels of a built-in preset's specialist the grid shows (at most <see cref="SubjectRanges.MaxLevels"/>): 0 without a specialist
+    /// the mod list defines; a column per level from 2.
+    /// </summary>
+    public static int SpecialistLevels(PresetInfo preset, VassalCatalog catalog) =>
+        preset.Specialist is { } key && catalog.FindSpecialist(key) is { } specialist ? Math.Clamp(specialist.LevelCount, 0, SubjectRanges.MaxLevels) : 0;
+
+    /// <summary>
+    /// A built-in specialist's row of the per-level grid (see <see cref="SpecialistLevels"/>), each level with the game's range there (a custom
+    /// group's base), all with level I's starting value. Level I is as in <see cref="BuiltInRows"/>. A later level has its change's entry for that
+    /// level; without one, a change with levels keeps the game's range there (in a custom group, its level I range: see
+    /// <see cref="SubjectRanges.AtEditCustom"/>), and a change without levels has its level I range at every level (its line comes after the
+    /// game's level lines), else the game's.
+    /// </summary>
+    public static IReadOnlyList<LevelCell> BuiltInLevelCells(PresetInfo preset, ContributionRow row, VassalTermsSettings settings, VassalCatalog catalog)
+    {
+        var edit = TypeEditOf(settings, preset.Key);
+        var withLevels = edit is not null && HasLevelRanges(edit);
+        var info = row.Group.Custom ? null : catalog.FindGroup(row.Group.Key);
+        var cells = new List<LevelCell> { new(1, row.Shown, row.Entry is not null, row.Game) };
+        for (var n = 2; n <= SpecialistLevels(preset, catalog); n++)
+        {
+            var game = GameAt(row, info, preset, n);
+            var own = withLevels ? Entry(edit!.Levels!.FirstOrDefault(l => l.Level == n)?.Contribution, row.Group.Key) : null;
+            var range = info is null
+                ? SubjectRanges.AtEditCustom(edit?.Contribution, edit?.Levels, row.Group.Key, n) is { } custom ? row.Shown with { Min = custom.Min, Max = custom.Max } : game
+                : own is not null ? row.Shown with { Min = own.Min, Max = own.Max }
+                : row.Entry is not null && !withLevels ? row.Shown
+                : game;
+            cells.Add(new LevelCell(n, range, own is not null, game));
+        }
+        return cells;
+    }
+
+    // The game's range of a group at a specialist level (see SubjectRanges.GameRange), with level I's starting value as the row has it; a custom
+    // group's base.
+    static GroupRange GameAt(ContributionRow row, ResourceGroupInfo? info, PresetInfo preset, int level) =>
+        (info is null ? Range(row.Group.Key, row.Group.BaseMin, row.Group.BaseMax) : SubjectRanges.GameRange(preset, info, level)) with { Default = row.Shown.Default };
+
+    /// <summary>
+    /// A built-in type's range for a group at a level edited, starting from the one shown (see <see cref="BuiltInLevelCells"/>). For a specialist
+    /// with levels, its change then holds level I (with the starting value) and every further level of the group edited and of each group it
+    /// already has a range for (at any level), so each of them is what the grid shows at every level whatever the game's lines; the groups
+    /// left alone get no entries and keep the game's ranges. A change equal to the game's everywhere goes. Other presets: level I as in
+    /// <see cref="EditTypeRange"/>. Groups the grid can't edit (unknown ones) stay as they are.
+    /// </summary>
+    public static AddonSettings EditTypeLevelRange(AddonSettings settings, VassalCatalog catalog, string preset, string group, int level,
+        Func<GroupRange, GroupRange> edit)
+    {
+        if (catalog.FindPreset(preset) is not { } info) return settings;
+        var count = SpecialistLevels(info, catalog);
+        if (count < 2) return level == 1 ? EditTypeRange(settings, catalog, preset, group, edit) : settings;
+        if (level < 1 || level > count) return settings;
+        var grid = SpecialistGrid(info, Vassal(settings), catalog);
+        if (!grid.Any(x => SameKey(x.Row.Group.Key, group))) return settings;
+        return StoreSpecialist(settings, info, count, grid, group, cell => cell.Level == level ? edit(cell.Range) : cell.Range);
+    }
+
+    /// <summary>
+    /// A built-in type back to the game's ranges for a group: for a specialist with levels, at every level (see <see cref="EditTypeLevelRange"/>;
+    /// the group's ranges go, so a custom group follows its own again), else at level I (see <see cref="ResetTypeRange"/>), and the change's
+    /// level ranges go too, as without a specialist with levels they can't apply. A group the grid can't edit (an unknown one) is taken out of
+    /// the change, at every level; the change goes with its last range.
+    /// </summary>
+    public static AddonSettings ResetTypeLevels(AddonSettings settings, VassalCatalog catalog, string preset, string group)
+    {
+        var info = catalog.FindPreset(preset);
+        var count = info is null ? 0 : SpecialistLevels(info, catalog);
+        if (info is null || count < 2) return ResetTypeRange(WithoutLevels(settings, preset), preset, group);
+        if (TypeEditOf(Vassal(settings), preset) is null) return settings;
+        var grid = SpecialistGrid(info, Vassal(settings), catalog);
+        return grid.Any(x => SameKey(x.Row.Group.Key, group))
+            ? StoreSpecialist(settings, info, count, grid, group, edit: null)
+            : RemoveTypeEntries(settings, preset, group);
+    }
+
+    // A built-in type's change without its level ranges (the same settings when it has none).
+    static AddonSettings WithoutLevels(AddonSettings settings, string preset) =>
+        TypeEditOf(Vassal(settings), preset) is not { Levels: not null }
+            ? settings
+            : EditVassal(settings, v => v with { BaseTypeEdits = v.BaseTypeEdits!.Select(e => SameKey(e.Type, preset) ? e with { Levels = null } : e).ToList() });
+
+    // A built-in type's change without its ranges for a group, its levels' included; the change goes with its last range.
+    static AddonSettings RemoveTypeEntries(AddonSettings settings, string preset, string group) =>
+        EditVassal(settings, v =>
+        {
+            var edits = (v.BaseTypeEdits ?? [])
+                .Select(e => SameKey(e.Type, preset) ? EditEditEntries(e, entries => RemoveEntry(entries, group)) : e)
+                .Where(e => !SameKey(e.Type, preset) || e.Contribution.Count > 0 || HasLevelRanges(e))
+                .ToList();
+            return v with { BaseTypeEdits = edits.Count == 0 ? null : edits };
+        });
+
+    // The rows of a built-in specialist's grid that can be edited: known groups the type sees or has a range for, with their cells.
+    static List<(ContributionRow Row, IReadOnlyList<LevelCell> Cells)> SpecialistGrid(PresetInfo preset, VassalTermsSettings settings, VassalCatalog catalog) =>
+        BuiltInRows(preset, settings, catalog)
+            .Where(r => r.Group.Known && (r.Offered || r.Entry is not null))
+            .Select(r => (r, BuiltInLevelCells(preset, r, settings, catalog)))
+            .ToList();
+
+    // A built-in specialist's change holding, at every level, the group's cells as edit gives them and the cells as shown of each other group
+    // it already has a range for (at any level); the other groups get no entries, and a reset group (edit null) is left out, so it has the
+    // game's ranges (a custom group, its own). The ranges of groups the grid lacks are kept. The change goes when every cell held is the
+    // game's and nothing else is kept.
+    static AddonSettings StoreSpecialist(AddonSettings settings, PresetInfo preset, int count, IReadOnlyList<(ContributionRow Row, IReadOnlyList<LevelCell> Cells)> grid,
+        string group, Func<LevelCell, GroupRange>? edit)
+    {
+        var old = TypeEditOf(Vassal(settings), preset.Key);
+        var first = new List<GroupRange>();
+        var levels = Enumerable.Range(2, count - 1).Select(n => (Level: n, Ranges: new List<GroupRange>())).ToList();
+        var same = true;
+        foreach (var (row, cells) in grid)
+        {
+            var key = row.Group.Key;
+            var target = SameKey(key, group);
+            if (target ? edit is null : !HasEntry(old, key)) continue;
+            foreach (var cell in cells)
+            {
+                var r = (target ? edit!(cell) : cell.Range) with { Group = key };
+                if (cell.Level == 1)
+                {
+                    first.Add(r);
+                    same &= cell.Game is { } game && SameRange(r, game);
+                }
+                else
+                {
+                    levels[cell.Level - 2].Ranges.Add(r with { Default = 0 });
+                    same &= cell.Game is { } game && SameSpan(r, game);
+                }
+            }
+        }
+        bool InGrid(string key) => grid.Any(x => SameKey(x.Row.Group.Key, key));
+        var others = (old?.Contribution ?? []).Where(e => !InGrid(e.Group)).ToList();
+        first.AddRange(others);
+        same &= others.Count == 0;
+        foreach (var (level, ranges) in levels)
+        {
+            var kept = (old?.Levels?.FirstOrDefault(l => l.Level == level)?.Contribution ?? []).Where(e => !InGrid(e.Group)).ToList();
+            ranges.AddRange(kept);
+            same &= kept.Count == 0;
+        }
+        var held = levels.Where(l => l.Ranges.Count > 0).Select(l => new LevelRanges(l.Level, l.Ranges)).ToList();
+        var changed = same ? null : new TypeEdit(preset.Key, first, held.Count > 0 ? held : null);
+        return EditVassal(settings, v =>
+        {
+            var edits = (v.BaseTypeEdits ?? []).ToList();
+            var i = edits.FindIndex(e => SameKey(e.Type, preset.Key));
+            if (changed is null)
+            {
+                if (i >= 0) edits.RemoveAt(i);
+            }
+            else if (i >= 0) edits[i] = changed with { Type = edits[i].Type };
+            else edits.Add(changed);
+            return v with { BaseTypeEdits = edits.Count == 0 ? null : edits };
+        });
+    }
 
     // ---- Resource groups ----
 
@@ -608,7 +1033,7 @@ public static class VassalTermsView
 
     /// <summary>
     /// A copy without the custom group at <paramref name="index"/> (none left gives null); the same settings when there is none. The types'
-    /// ranges for it go too (a built-in type's change with its last one), unless another group keeps its key.
+    /// ranges for it go too, their levels' included (a built-in type's change with its last one), unless another group keeps its key.
     /// </summary>
     public static AddonSettings RemoveGroup(AddonSettings settings, int index, VassalCatalog catalog)
     {
@@ -618,16 +1043,54 @@ public static class VassalTermsView
         var list = groups.Where((_, i) => i != index).ToList();
         var result = EditVassal(settings, v => v with { Groups = list.Count == 0 ? null : list });
         if (!OwnsReferences(key, list.Select(g => g.Key), catalog.FindGroup(key) is not null)) return result;
+        IReadOnlyList<GroupRange>? Without(IReadOnlyList<GroupRange>? entries) => RemoveEntry(entries, key);
         return EditVassal(result, v =>
         {
-            var edits = (v.BaseTypeEdits ?? []).Select(e => e with { Contribution = RemoveEntry(e.Contribution, key) ?? [] }).Where(e => e.Contribution.Count > 0).ToList();
+            var edits = (v.BaseTypeEdits ?? []).Select(e => EditEditEntries(e, Without)).Where(e => e.Contribution.Count > 0 || HasLevelRanges(e)).ToList();
             return v with
             {
-                Types = v.Types?.Select(t => Entry(t.Contribution, key) is null ? t : t with { Contribution = RemoveEntry(t.Contribution, key) }).ToList(),
+                Types = v.Types?.Select(t => EditTypeEntries(t, Without)).ToList(),
                 BaseTypeEdits = edits.Count == 0 ? null : edits,
             };
         });
     }
+
+    // A custom type's ranges, its levels' included, edited (the same type when none changes); an edit's result null means no entries.
+    static SubjectType EditTypeEntries(SubjectType type, Func<IReadOnlyList<GroupRange>?, IReadOnlyList<GroupRange>?> edit)
+    {
+        var contribution = edit(type.Contribution);
+        var result = SameEntries(contribution, type.Contribution) ? type : type with { Contribution = contribution };
+        return EditLevelEntries(result, edit);
+    }
+
+    // A custom type's levels' ranges edited; the same type when none changes.
+    static SubjectType EditLevelEntries(SubjectType type, Func<IReadOnlyList<GroupRange>?, IReadOnlyList<GroupRange>?> edit)
+    {
+        if (type.Levels?.Steps is not { Count: > 0 } steps) return type;
+        var edited = steps.Select(s => edit(s.Contribution) is var c && SameEntries(c, s.Contribution) ? s : s with { Contribution = c is { Count: > 0 } ? c : null }).ToList();
+        return edited.SequenceEqual(steps, ReferenceEqualityComparer.Instance) ? type : type with { Levels = type.Levels with { Steps = edited } };
+    }
+
+    /// <summary>The change to a built-in type has a range for the group, at level I or a later level (its row can be reset).</summary>
+    public static bool HasTypeEntry(VassalTermsSettings settings, string preset, string group) => HasEntry(TypeEditOf(settings, preset), group);
+
+    // A built-in type's change has a range for the group, at level I or a later level.
+    static bool HasEntry(TypeEdit? edit, string group) =>
+        Entry(edit?.Contribution, group) is not null || (edit?.Levels ?? []).Any(l => Entry(l.Contribution, group) is not null);
+
+    // A built-in type's change's ranges, its levels' included, edited; levels left without ranges go.
+    static TypeEdit EditEditEntries(TypeEdit edit, Func<IReadOnlyList<GroupRange>?, IReadOnlyList<GroupRange>?> change)
+    {
+        var levels = edit.Levels?.Select(l => l with { Contribution = change(l.Contribution) ?? [] }).Where(l => l.Contribution.Count > 0).ToList();
+        return edit with { Contribution = change(edit.Contribution) ?? [], Levels = levels is { Count: > 0 } ? levels : null };
+    }
+
+    // Two lists of ranges hold the same entries in the same order (null equals empty).
+    static bool SameEntries(IReadOnlyList<GroupRange>? a, IReadOnlyList<GroupRange>? b) =>
+        (a?.Count ?? 0) == (b?.Count ?? 0) && (a is null || b is null || a.SequenceEqual(b));
+
+    // A built-in type's change has ranges for a specialist's levels II and III.
+    static bool HasLevelRanges(TypeEdit edit) => SubjectRanges.HasLevelRanges(edit.Levels);
 
     /// <summary>The custom group at <paramref name="index"/> renamed; a generated key (see <see cref="IsAutoGroupKey"/>) follows the name.</summary>
     public static AddonSettings RenameGroup(AddonSettings settings, int index, string name, VassalCatalog catalog)
@@ -642,8 +1105,8 @@ public static class VassalTermsView
     }
 
     /// <summary>
-    /// The custom group at <paramref name="index"/> with another key; the types' ranges for it follow, unless another group keeps the old key or
-    /// the old key is a group of the game.
+    /// The custom group at <paramref name="index"/> with another key; the types' ranges for it follow, their levels' included, unless another
+    /// group keeps the old key or the old key is a group of the game.
     /// </summary>
     public static AddonSettings SetGroupKey(AddonSettings settings, int index, string key, VassalCatalog catalog)
     {
@@ -653,11 +1116,11 @@ public static class VassalTermsView
         var result = EditGroup(settings, index, g => g with { Key = key });
         if (!OwnsReferences(old, Groups(result).Select(g => g.Key), catalog.FindGroup(old) is not null)) return result;
         IReadOnlyList<GroupRange>? Follow(IReadOnlyList<GroupRange>? entries) =>
-            entries?.Select(r => SameKey(r.Group, old) ? r with { Group = key } : r).ToList();
+            Entry(entries, old) is null ? entries : entries!.Select(r => SameKey(r.Group, old) ? r with { Group = key } : r).ToList();
         return EditVassal(result, v => v with
         {
-            Types = v.Types?.Select(t => Entry(t.Contribution, old) is null ? t : t with { Contribution = Follow(t.Contribution) }).ToList(),
-            BaseTypeEdits = v.BaseTypeEdits?.Select(e => Entry(e.Contribution, old) is null ? e : e with { Contribution = Follow(e.Contribution)! }).ToList(),
+            Types = v.Types?.Select(t => EditTypeEntries(t, Follow)).ToList(),
+            BaseTypeEdits = v.BaseTypeEdits?.Select(e => EditEditEntries(e, Follow)).ToList(),
         });
     }
 
@@ -752,9 +1215,38 @@ public static class VassalTermsView
         return string.Join(" · ", parts);
     }
 
-    /// <summary>A custom type's line in the list: "custom · from Tributary" (the type it was copied from), else "custom".</summary>
+    /// <summary>
+    /// A custom type's line in the list: "custom · specialist · 3 levels" with levels, else "custom · 2 bonuses" with bonuses, else
+    /// "custom · from Tributary" (the type it was copied from), else "custom".
+    /// </summary>
     public static string CustomNote(SubjectType type, VassalTermsSettings settings, VassalCatalog catalog) =>
-        type.CopiedFrom.Length == 0 ? "custom" : "custom · from " + TypeLabel(type.CopiedFrom, settings, catalog);
+        type.Levels is not null ? "custom · specialist · " + Count(LevelCount(type), "level")
+        : BonusCount(type) is > 0 and var bonuses ? "custom · " + bonuses.ToString(CultureInfo.InvariantCulture) + (bonuses == 1 ? " bonus" : " bonuses")
+        : type.CopiedFrom.Length == 0 ? "custom" : "custom · from " + TypeLabel(type.CopiedFrom, settings, catalog);
+
+    /// <summary>"Level I", "Level II" or "Level III".</summary>
+    public static string LevelName(int level) => "Level " + level switch { 1 => "I", 2 => "II", 3 => "III", _ => level.ToString(CultureInfo.InvariantCulture) };
+
+    /// <summary>What follows a level's years in its card: "after [10] years at 100 loyalty" for level II, "after [30] more years" later; empty for level I.</summary>
+    public static string YearsSuffix(int level) => level switch { <= 1 => "", 2 => "years at 100 loyalty", _ => "more years" };
+
+    /// <summary>
+    /// The preview of a custom type: each part of its generated text it writes (see <see cref="AddonBuilder.VassalText(SubjectType, VassalCatalog, TechAddonCatalog)"/>),
+    /// under a comment with the file it goes into, then the lines it adds to the game's term values under <see cref="GameLinesHeading"/>.
+    /// </summary>
+    public static string GeneratedText(VassalTypeText text)
+    {
+        var lf = ((char)10).ToString();
+        (string Heading, string Text)[] parts =
+        [
+            (AddonBuilder.VassalPresetsPath, text.Preset),
+            (AddonBuilder.VassalGroupsPath, text.Conditions + text.SpecialistValue),
+            (AddonBuilder.VassalSpecialistsPath, text.Specialist),
+            (AddonBuilder.VassalPerksPath, text.Perks),
+            (GameLinesHeading, text.GameLines),
+        ];
+        return string.Join(lf, parts.Where(p => p.Text.Length > 0).Select(p => "# " + p.Heading + lf + p.Text));
+    }
 
     /// <summary>
     /// A built-in group's line: "base game" (else its mod), plus "… only" when it is locked to presets (by their names). Custom groups say "custom".

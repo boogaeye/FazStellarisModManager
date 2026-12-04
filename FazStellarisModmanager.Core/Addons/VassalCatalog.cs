@@ -18,6 +18,8 @@ public sealed class VassalCatalog
     public const string TermsFolder = "common/agreement_terms";
     public const string TermValuesFolder = "common/agreement_term_values";
     public const string PresetsFolder = "common/agreement_presets";
+    public const string SpecialistsFolder = "common/specialist_subject_types";
+    public const string PerksFolder = "common/specialist_subject_perks";
 
     /// <summary>The Contribution term; its values are the resource groups.</summary>
     public const string ContributionTerm = "resource_subsidies";
@@ -31,6 +33,9 @@ public sealed class VassalCatalog
     public const double ContributionStep = 0.05;
 
     const string SpecialistNone = "specialist_none";
+
+    // The engine's placeholder in common/specialist_subject_types, which is no specialist.
+    const string AnySpecialist = "any";
     const string SpecialistPrefix = "specialist_";
 
     // A file-local scripted variable in a potential block.
@@ -46,11 +51,14 @@ public sealed class VassalCatalog
     readonly Dictionary<string, ResourceGroupInfo> _groups;
     readonly Dictionary<string, SpriteInfo> _sprites;
     readonly HashSet<string> _resources;
+    readonly Dictionary<string, SpecialistInfo> _specialists;
+    readonly HashSet<string> _perks;
     readonly Func<string, string?>? _loadIcon;
     readonly ConcurrentDictionary<string, Lazy<string?>> _iconUris = new(StringComparer.OrdinalIgnoreCase);
 
     VassalCatalog(IReadOnlyList<AgreementTermInfo> terms, IReadOnlyList<AgreementTermValueInfo> values, IReadOnlyList<PresetInfo> presets,
-        IReadOnlyList<ResourceGroupInfo> groups, IReadOnlyList<SpriteInfo> sprites, IReadOnlyList<string> resources, IReadOnlyList<AgreementFile> files)
+        IReadOnlyList<ResourceGroupInfo> groups, IReadOnlyList<SpriteInfo> sprites, IReadOnlyList<string> resources, IReadOnlyList<AgreementFile> files,
+        IReadOnlyList<SpecialistInfo> specialists, IReadOnlyList<string> perks)
     {
         Terms = terms;
         TermValues = values;
@@ -59,12 +67,16 @@ public sealed class VassalCatalog
         Sprites = sprites;
         Resources = resources;
         Files = files;
+        Specialists = specialists;
+        Perks = perks;
         _terms = terms.ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
         _values = values.ToDictionary(v => v.Key, StringComparer.OrdinalIgnoreCase);
         _presets = presets.ToDictionary(p => p.Key, StringComparer.OrdinalIgnoreCase);
         _groups = groups.ToDictionary(g => g.Key, StringComparer.OrdinalIgnoreCase);
         _sprites = sprites.ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
         _resources = new HashSet<string>(resources, StringComparer.OrdinalIgnoreCase);
+        _specialists = specialists.ToDictionary(s => s.Key, StringComparer.OrdinalIgnoreCase);
+        _perks = new HashSet<string>(perks, StringComparer.OrdinalIgnoreCase);
     }
 
     // A copy with an icon loader; everything else is shared.
@@ -77,16 +89,20 @@ public sealed class VassalCatalog
         Sprites = from.Sprites;
         Resources = from.Resources;
         Files = from.Files;
+        Specialists = from.Specialists;
+        Perks = from.Perks;
         _terms = from._terms;
         _values = from._values;
         _presets = from._presets;
         _groups = from._groups;
         _sprites = from._sprites;
         _resources = from._resources;
+        _specialists = from._specialists;
+        _perks = from._perks;
         _loadIcon = loadIcon;
     }
 
-    public static VassalCatalog Empty { get; } = new([], [], [], [], [], [], []);
+    public static VassalCatalog Empty { get; } = new([], [], [], [], [], [], [], [], []);
 
     /// <summary>Every agreement term, in load order (each where its key was first defined).</summary>
     public IReadOnlyList<AgreementTermInfo> Terms { get; }
@@ -109,6 +125,12 @@ public sealed class VassalCatalog
     /// <summary>The winning common/agreement_term_values files, then the winning common/agreement_presets files, each in load order.</summary>
     public IReadOnlyList<AgreementFile> Files { get; }
 
+    /// <summary>The specialist subject types (Bulwark and the like), in load order; the engine's "any" is left out.</summary>
+    public IReadOnlyList<SpecialistInfo> Specialists { get; }
+
+    /// <summary>The keys of the specialist perks, in load order.</summary>
+    public IReadOnlyList<string> Perks { get; }
+
     public AgreementTermInfo? FindTerm(string key) => _terms.GetValueOrDefault(key);
 
     public AgreementTermValueInfo? FindTermValue(string key) => _values.GetValueOrDefault(key);
@@ -116,6 +138,10 @@ public sealed class VassalCatalog
     public PresetInfo? FindPreset(string key) => _presets.GetValueOrDefault(key);
 
     public ResourceGroupInfo? FindGroup(string key) => _groups.GetValueOrDefault(key);
+
+    public SpecialistInfo? FindSpecialist(string key) => _specialists.GetValueOrDefault(key);
+
+    public bool HasPerk(string key) => _perks.Contains(key);
 
     /// <summary>One of the <see cref="Sprites"/>; null for any other sprite.</summary>
     public SpriteInfo? FindSprite(string name) => _sprites.GetValueOrDefault(name);
@@ -150,9 +176,15 @@ public sealed class VassalCatalog
         var termDefinitions = Read(sources, TermsFolder, null, warnings, ct);
         var valueDefinitions = Read(sources, TermValuesFolder, files, warnings, ct);
         var presetDefinitions = Read(sources, PresetsFolder, files, warnings, ct);
+        var specialistDefinitions = Read(sources, SpecialistsFolder, null, warnings, ct);
+        var perkDefinitions = Read(sources, PerksFolder, null, warnings, ct);
+        var valueDefinitionsByKey = valueDefinitions.ToDictionary(d => d.Key, StringComparer.OrdinalIgnoreCase);
 
         var values = valueDefinitions
-            .Select(d => new AgreementTermValueInfo(d.Key, Name(d.Key), d.Block.GetString("term"), NamesPreset(d.Block.GetBlock("potential"))))
+            .Select(d => new AgreementTermValueInfo(d.Key, Name(d.Key), d.Block.GetString("term"), NamesPreset(d.Block.GetBlock("potential")))
+            {
+                NotAllowedFor = ExcludedPresets(d.Block.GetBlock("possible")),
+            })
             .ToList();
         var terms = termDefinitions
             .Select(d => new AgreementTermInfo(d.Key, Name(d.Key), d.Block.GetString("term_type"), IsYes(d.Block.GetString("hidden")),
@@ -163,6 +195,12 @@ public sealed class VassalCatalog
             .Where(d => string.Equals(d.Block.GetString("term"), ContributionTerm, StringComparison.OrdinalIgnoreCase))
             .Select(d => Group(d, Name(d.Key), raw => Number(raw, d.Locals)))
             .ToList();
+
+        // The specialist a preset's specialist_type value turns the subject into; null for none and for a value no file defines.
+        string? SpecialistOf(string? value) =>
+            value is not null && valueDefinitionsByKey.TryGetValue(value, out var def)
+                ? def.Block.GetBlock("activate_effect")?.GetString("convert_to_specialist") ?? def.Key
+                : null;
 
         var presets = presetDefinitions.Select(d =>
         {
@@ -181,6 +219,7 @@ public sealed class VassalCatalog
             var specialist = block.GetString("specialist_type")
                 ?? discrete.LastOrDefault(t => t.Key.Equals("specialist_type", StringComparison.OrdinalIgnoreCase))?.Value;
             if (string.Equals(specialist, SpecialistNone, StringComparison.OrdinalIgnoreCase)) specialist = null;
+            var specialistKey = SpecialistOf(specialist);
             var icon = block.GetString("icon")
                 ?? (specialist is not null && specialist.StartsWith(SpecialistPrefix, StringComparison.OrdinalIgnoreCase)
                     ? SpecialistSpritePrefix + specialist[SpecialistPrefix.Length..]
@@ -192,7 +231,7 @@ public sealed class VassalCatalog
                 specialist, discrete, resource,
                 Int(Number(block.GetBlock("overlord_weight")?.GetString("base"), d.Locals)),
                 Int(Number(block.GetBlock("subject_weight")?.GetString("base"), d.Locals)),
-                d.Potential, d.File.SourceName, d.File.Path);
+                d.Potential, d.File.SourceName, d.File.Path, specialistKey);
         }).ToList();
 
         sprites ??= SpriteIndex.Build(sources, warnings, ct);
@@ -202,7 +241,13 @@ public sealed class VassalCatalog
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return new VassalCatalog(terms, values, presets, groups, subjectSprites, ReadResources(sources, warnings, ct), files);
+        var specialists = specialistDefinitions
+            .Where(d => !d.Key.Equals(AnySpecialist, StringComparison.OrdinalIgnoreCase))
+            .Select(d => Specialist(d, Name(d.Key), raw => Number(raw, d.Locals)))
+            .ToList();
+
+        return new VassalCatalog(terms, values, presets, groups, subjectSprites, ReadResources(sources, warnings, ct), files,
+            specialists, perkDefinitions.Select(d => d.Key).ToList());
     }
 
     /// <summary>
@@ -270,6 +315,14 @@ public sealed class VassalCatalog
     static string Inline(string raw, Dictionary<string, string> locals) =>
         Variable.Replace(raw.Replace(Crlf, Lf), m => locals.ContainsKey(m.Groups[1].Value) ? ScriptedVariables.Resolve(m.Value, locals, NoVariables) : m.Value);
 
+    // The levels are the nameless blocks of "levels"; each says the experience needed to leave it.
+    static SpecialistInfo Specialist(Definition d, string name, Func<string?, double?> number)
+    {
+        var levels = d.Block.GetBlock("levels")?.Items.OfType<PdxBlock>().ToList() ?? [];
+        return new SpecialistInfo(d.Key, name, d.Block.GetString("icon"), d.Block.GetString("icon_large"), d.Block.GetString("preferred_ethic"),
+            levels.Count, levels.Select(l => number(l.GetString("experience_needed_for_next_level"))).ToList());
+    }
+
     static ResourceGroupInfo Group(Definition d, string name, Func<string?, double?> number)
     {
         var block = d.Block;
@@ -281,25 +334,32 @@ public sealed class VassalCatalog
         var ranges = new Dictionary<string, GroupRangeInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var preset in named) ranges[preset] = Evaluate(min, max, preset);
 
+        // The ranges at levels II and III of the presets with tier modifiers.
+        var tiers = new Dictionary<string, IReadOnlyList<GroupRangeInfo>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var preset in min.Modifiers.Concat(max.Modifiers).Where(m => m.Tiers is not null).SelectMany(m => m.Presets).Distinct(StringComparer.OrdinalIgnoreCase))
+            tiers[preset] = [Evaluate(min, max, preset, 2), Evaluate(min, max, preset, 3)];
+
         return new ResourceGroupInfo(d.Key, name, resources,
             number(block.GetString("subsidy_multiplier")), number(block.GetString("subsidy_monthly_multiplier")),
             d.Potential, NamesPreset(block.GetBlock("potential")),
-            min.Base, max.Base, Evaluate(min, max, null), ranges, d.File.SourceName, d.File.Path);
+            min.Base, max.Base, Evaluate(min, max, null), ranges, d.File.SourceName, d.File.Path, tiers);
     }
 
-    static GroupRangeInfo Evaluate(RangeSide min, RangeSide max, string? preset)
+    static GroupRangeInfo Evaluate(RangeSide min, RangeSide max, string? preset, int level = 1)
     {
         var tiered = false;
-        var low = min.Apply(preset, ref tiered);
-        var high = max.Apply(preset, ref tiered);
+        var low = min.Apply(preset, level, ref tiered);
+        var high = max.Apply(preset, level, ref tiered);
         return new GroupRangeInfo(low, high, tiered);
     }
 
     // One modifier of resource_min or resource_max: its value changes in order (set, add or factor; a null value isn't a number), and the
     // presets it names. Plain: its only condition is "agreement_preset = P" or an OR of those, so it applies to exactly those presets.
     // Unconditional: it has no condition, so it applies to every preset. Otherwise it applies only under other conditions too (such as the
-    // specialist tier): it marks the range of each preset it names as tiered, or every range when it names none.
-    sealed record RangeModifier(IReadOnlyList<(string Op, double? Value)> Changes, IReadOnlyList<string> Presets, bool Plain, bool Unconditional);
+    // specialist tier): it marks the range of each preset it names as tiered, or every range when it names none. A tier modifier is plain
+    // except for "specialist_tier = N" (and has_active_specialization = <any>): it names its presets, applies at level N only and marks them
+    // tiered.
+    sealed record RangeModifier(IReadOnlyList<(string Op, double? Value)> Changes, IReadOnlyList<string> Presets, bool Plain, bool Unconditional, IReadOnlyList<int>? Tiers = null);
 
     // The base of resource_min or resource_max (the game's limit when absent or not a number) and its modifiers in order.
     sealed record RangeSide(double Base, IReadOnlyList<RangeModifier> Modifiers)
@@ -323,6 +383,11 @@ public sealed class VassalCatalog
                     modifiers.Add(new RangeModifier(changes, [], Plain: false, Unconditional: true));
                     continue;
                 }
+                if (TierPresets(m, conditions) is { } tiered)
+                {
+                    modifiers.Add(new RangeModifier(changes, tiered.Presets, Plain: true, Unconditional: false, Tiers: tiered.Tiers));
+                    continue;
+                }
                 var plain = m.Items.Count == 0 && conditions.Count == 1 ? PlainPresets(conditions[0]) : null;
                 var presets = plain ?? new List<string>();
                 if (plain is null) CollectPresets(conditions, m.Items, presets);
@@ -331,14 +396,20 @@ public sealed class VassalCatalog
             return new RangeSide(number(block.GetString("base")) ?? limit, modifiers);
         }
 
-        // The value for agreements of preset (null: one no modifier names), in order; the last change that applies wins.
-        public double Apply(string? preset, ref bool tiered)
+        // The value for agreements of preset (null: one no modifier names) at specialist level (2 and 3 also apply the modifiers of that tier),
+        // in order; the last change that applies wins.
+        public double Apply(string? preset, int level, ref bool tiered)
         {
             var value = Base;
             foreach (var m in Modifiers)
             {
                 var named = preset is not null && m.Presets.Contains(preset, StringComparer.OrdinalIgnoreCase);
-                if (!m.Plain && !m.Unconditional)
+                if (m.Tiers is { } tiers)
+                {
+                    if (named) tiered = true;
+                    if (!named || level < 2 || !tiers.Contains(level)) continue;
+                }
+                else if (!m.Plain && !m.Unconditional)
                 {
                     if (named || m.Presets.Count == 0) tiered = true;
                     continue;
@@ -360,6 +431,39 @@ public sealed class VassalCatalog
                 }
             }
             return value;
+        }
+
+        // A tier condition ("specialist_tier = N", N from 1 on, or an OR of only those) with "agreement_preset = P" or an OR of them, and
+        // optionally "has_active_specialization = <any>", gives the tiers and the presets; any other conditions null.
+        static (IReadOnlyList<int> Tiers, List<string> Presets)? TierPresets(PdxBlock modifier, List<PdxEntry> conditions)
+        {
+            if (modifier.Items.Count > 0) return null;
+            var tierConditions = conditions.Select(c => (Entry: c, Tiers: TierValues(c))).Where(t => t.Tiers is not null).ToList();
+            if (tierConditions.Count != 1) return null;
+            var rest = conditions.Where(c => !ReferenceEquals(c, tierConditions[0].Entry)
+                && !(c.Value is string && c.Op == "=" && c.Key.Equals("has_active_specialization", StringComparison.OrdinalIgnoreCase))).ToList();
+            return rest.Count == 1 && PlainPresets(rest[0]) is { } presets ? (tierConditions[0].Tiers!, presets) : null;
+        }
+
+        // The tiers of "specialist_tier = N" or "OR = { specialist_tier = n … }"; null for anything else.
+        static List<int>? TierValues(PdxEntry condition)
+        {
+            if (IsTier(condition, out var one)) return [one];
+            if (!condition.Key.Equals("OR", StringComparison.OrdinalIgnoreCase) || condition.Value is not PdxBlock any || any.Items.Count > 0 || any.Entries.Count == 0) return null;
+            var tiers = new List<int>();
+            foreach (var e in any.Entries)
+            {
+                if (!IsTier(e, out var n)) return null;
+                tiers.Add(n);
+            }
+            return tiers;
+        }
+
+        static bool IsTier(PdxEntry e, out int tier)
+        {
+            tier = 0;
+            return e.Value is string text && e.Op == "=" && e.Key.Equals("specialist_tier", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out tier) && tier >= 1;
         }
 
         // "agreement_preset = P", or "OR = { agreement_preset = P … }" with nothing else, gives the presets; any other condition null.
@@ -396,6 +500,35 @@ public sealed class VassalCatalog
                 && NamesPreset(b)) return true;
         }
         return potential.Items.OfType<PdxBlock>().Any(NamesPreset);
+    }
+
+    // The presets a value's possible excludes (see AgreementTermValueInfo.NotAllowedFor): from its top-level entries, "NOT = { agreement_preset
+    // = P }" with nothing else, alone or directly in a custom_tooltip, and "NOR = { agreement_preset = P … }" with nothing else; each once.
+    static IReadOnlyList<string> ExcludedPresets(PdxBlock? possible)
+    {
+        if (possible is null) return [];
+        var presets = new List<string>();
+        foreach (var e in possible.Entries)
+        {
+            if (e.Value is not PdxBlock block) continue;
+            if (Is(e, "custom_tooltip"))
+            {
+                foreach (var inner in block.Entries.Where(x => Is(x, "NOT")))
+                    presets.AddRange(OnlyPresets((PdxBlock)inner.Value, one: true) ?? []);
+            }
+            else if (Is(e, "NOT") || Is(e, "NOR"))
+                presets.AddRange(OnlyPresets(block, one: Is(e, "NOT")) ?? []);
+        }
+        return presets.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        static bool Is(PdxEntry e, string key) => e.Value is PdxBlock && e.Op == "=" && e.Key.Equals(key, StringComparison.OrdinalIgnoreCase);
+
+        // The presets of a block holding only "agreement_preset = P" entries (exactly one with one); null for anything else.
+        static List<string>? OnlyPresets(PdxBlock b, bool one) =>
+            b.Items.Count == 0 && b.Entries.Count > 0 && (!one || b.Entries.Count == 1)
+            && b.Entries.All(x => x.Value is string && x.Op == "=" && x.Key.Equals("agreement_preset", StringComparison.OrdinalIgnoreCase))
+                ? b.Entries.Select(x => (string)x.Value).ToList()
+                : null;
     }
 
     // The keys of the winning common/strategic_resources files' definitions, in the order of their last definitions (as MarketCatalog).

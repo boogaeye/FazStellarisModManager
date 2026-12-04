@@ -143,6 +143,57 @@ public class FramingTests
     }
 
     [Fact]
+    public async Task Round_trips_subject_type_bonuses_levels_blocked_values_switch_and_perk_names_and_the_level_ranges_of_a_game_specialist()
+    {
+        var snap = new MachineSnapshot("PC", "v4.6", "C:/game", DateTime.UtcNow, new ModSnapshot("base", "Stellaris", "", null, null, null, "", 0, []), [], []);
+        var list = new ModList("L", [], []);
+        var addons = new AddonSettings(true, VassalTerms: new VassalTermsSettings(
+            Types:
+            [
+                new SubjectType("preset_faz_mining_concession", "Mining Concession", "Mines for the overlord.", "Ore flows upward.",
+                    "GFX_diplomacy_status_is_satrapy", "preset_tributary",
+                    Contribution: [new GroupRange("resource_subsidies_basic", 0.15, 0.6, 0.3)],
+                    SubjectBonuses: [new Bonus("country_minerals_produces_mult", 0.1), new Bonus("diplo_weight_mult", -0.25)],
+                    OverlordBonuses: [new Bonus("country_minerals_produces_mult", 0.03), new Bonus("starbase_upgrade_cost_mult", -0.1, Once: true)],
+                    Levels: new SubjectLevels("prospectorium", "ethic_materialist", "ethic_spiritualist",
+                    [
+                        new SubjectLevel(Subject: [new Bonus("country_minerals_produces_mult", 0.1)], Overlord: [new Bonus("country_minerals_produces_mult", 0.02)],
+                            SubjectPerk: "Deep Shafts", OverlordPerk: "Ore Tithe"),
+                        new SubjectLevel(10, Contribution: [new GroupRange("resource_subsidies_basic", 0.3, 0.75)]),
+                        new SubjectLevel(30.5, [new Bonus("country_alloys_produces_mult", 0.05)]),
+                    ]),
+                    Blocked: ["joins_subject_wars_none", "subject_can_be_integrated"],
+                    FullDiplomaticWeight: true),
+            ],
+            BaseTypeEdits:
+            [
+                new TypeEdit("preset_bulwark", [new GroupRange("resource_subsidies_basic", -0.75, -0.3, -0.3)],
+                [
+                    new LevelRanges(2, [new GroupRange("resource_subsidies_basic", -0.75, -0.45)]),
+                    new LevelRanges(3, [new GroupRange("resource_subsidies_advanced", -0.75, 0)]),
+                ]),
+            ]));
+
+        var welcome = (Welcome)(await RoundTrip(new Welcome("id", list, snap, addons)))!;
+        var target = (HostTargetUpdate)(await RoundTrip(new HostTargetUpdate(list, snap, addons)))!;
+
+        Assert.Equal(addons, welcome.Addons);
+        Assert.Equal(addons, target.Addons);
+        var vassal = welcome.Addons!.VassalTerms!;
+        var type = vassal.Types![0];
+        Assert.True(type.OverlordBonuses![1].Once);
+        Assert.Equal(-0.25, type.SubjectBonuses![1].Value);
+        Assert.Equal("ethic_spiritualist", type.Levels!.DislikedEthic);
+        Assert.Equal(30.5, type.Levels.Steps![2].Years);
+        Assert.Equal(0.75, type.Levels.Steps[1].Contribution![0].Max);
+        Assert.Equal(("Deep Shafts", "Ore Tithe"), (type.Levels.Steps[0].SubjectPerk, type.Levels.Steps[0].OverlordPerk));
+        Assert.Equal(["joins_subject_wars_none", "subject_can_be_integrated"], type.Blocked!);
+        Assert.True(type.FullDiplomaticWeight);
+        Assert.Equal(3, vassal.BaseTypeEdits![0].Levels![1].Level);
+        Assert.Equal(-0.45, vassal.BaseTypeEdits[0].Levels![0].Contribution[0].Max);
+    }
+
+    [Fact]
     public async Task Header_is_little_endian_length_of_a_gzip_body()
     {
         var ms = new MemoryStream();

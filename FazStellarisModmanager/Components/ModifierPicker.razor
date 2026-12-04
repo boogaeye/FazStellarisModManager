@@ -1,0 +1,89 @@
+@* The modifier search of the Technologies and Vassal Terms editors: a row with the search input (focused when it opens), the content given
+   (a value or a hint) and a cancel button, then the current game's modifiers that match. Enter picks the first match, or a typed key the list
+   doesn't have; Escape cancels. *@
+<div class="mrow edit">
+    <input class="in" @ref="input" placeholder="Search modifiers by name or key…" aria-label="Search modifiers"
+           @bind="search" @bind:event="oninput" @onkeydown="Key" />
+    @ChildContent
+    <button class="x" title="Cancel" @onclick="Close">✕</button>
+</div>
+@{
+    var found = TechnologiesView.SearchModifiers(Catalog, search);
+    var typed = TypedKey();
+    var total = Thousands(Catalog.Modifiers.Count);
+}
+<div class="drop">
+    @if (search.Trim().Length == 0)
+    {
+        <div class="dnote">Type to search @total @ModifierSource()</div>
+    }
+    else
+    {
+        @foreach (var m in found.Items)
+        {
+            var key = m.Key;
+            <button class="ditem" @onclick="() => Pick(key)">
+                <span class="dn">@(m.Name ?? m.Key)</span>
+                <span class="k">@((m.Name is null ? "no in-game name" : m.Key) + (m.Category is { } category ? " · " + category : ""))</span>
+            </button>
+        }
+        @if (typed is not null)
+        {
+            <button class="ditem" @onclick="() => Pick(typed)">
+                <span class="dn">Use <span class="mono">@typed</span></span>
+                <span class="k">not in the list</span>
+            </button>
+        }
+        <div class="dnote">@(found.More > 0 ? $"… {Thousands(found.More)} more · " : found.Total == 0 ? "No modifier matches · " : "")searching @total @ModifierSource()</div>
+    }
+</div>
+
+@code {
+    /// <summary>The current game's modifiers (this PC's modifiers.log, else the named ones).</summary>
+    [Parameter, EditorRequired] public TechAddonCatalog Catalog { get; set; } = TechAddonCatalog.Empty;
+
+    /// <summary>Shown between the search and the cancel button.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>A modifier key was picked.</summary>
+    [Parameter] public EventCallback<string> OnPick { get; set; }
+
+    /// <summary>The search was cancelled.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    string search = "";
+    ElementReference input;
+
+    static string Thousands(long value) => TechnologiesView.Thousands(value);
+
+    // A modifier key typed into the search that the list doesn't have, offered as is (validation warns about it).
+    string? TypedKey()
+    {
+        var text = search.Trim();
+        return text.Length > 0 && text.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') && Catalog.FindModifier(text) is null ? text : null;
+    }
+
+    string ModifierSource() => Catalog.ModifiersFromLog
+        ? "modifiers from this PC's modifier list (modifiers.log)"
+        : "named modifiers (this PC has no modifiers.log yet: start the game once for the full list)";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { await input.FocusAsync(); }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException or TaskCanceledException) { }
+    }
+
+    Task Pick(string key) => OnPick.InvokeAsync(key);
+
+    Task Close() => OnClose.InvokeAsync();
+
+    // Enter picks the first match, Escape closes the search.
+    Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") return Close();
+        if (e.Key != "Enter") return Task.CompletedTask;
+        var first = TechnologiesView.SearchModifiers(Catalog, search, max: 1).Items.FirstOrDefault()?.Key ?? TypedKey();
+        return first is null ? Task.CompletedTask : Pick(first);
+    }
+}
