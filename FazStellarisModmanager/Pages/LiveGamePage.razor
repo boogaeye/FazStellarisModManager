@@ -63,92 +63,103 @@
     }
     else if (Feed.Current is { } snap2 && me is not null)
     {
-        <div class="live-grid">
-            <aside class="live-side">
-                <div class="head">
-                    <span class="lflag big" style="background:@FlagColor(me.Flag)">@Initial(CountryNames.Display(me))</span>
-                    <div>
-                        <h3>@CountryNames.Display(me)</h3>
-                        <div class="muted">You@(PlayerOf(snap2, me.Id) is { } pn ? " · " + pn : "")</div>
-                    </div>
-                    <span class="spacer"></span>
-                    <span class="lrank">#@me.VictoryRank</span>
-                </div>
-                <div class="lstat"><span>Victory score</span><span><LiveStat Value="new StatValue(me.VictoryScore)" /> <span class="lr">#@me.VictoryRank</span></span></div>
-                <div class="lstat">
-                    <span>Diplomatic weight</span>
-                    @if (dw is null)
-                    {
-                        <span>—</span>
-                    }
-                    else
-                    {
-                        <span>@(dw.Approximate ? "≈ " : "")@dw.Real.ToString("N0")</span>
-                    }
-                </div>
-                @if (dw is not null)
-                {
-                    @if (dw.Real < 0)
-                    {
-                        <div class="lstat"><span></span><span class="ovf">In game: 0 (negative weight is shown as 0)</span></div>
-                    }
-                    <details class="ldiplo">
-                        <summary>Breakdown</summary>
-                        <div class="lstat"><span>Total: @dw.Real.ToString("N0")</span></div>
-                        <div class="lines">
-                            @foreach (var b in dw.Overall)
-                            {
-                                <div class="@BonusClass(b)">@b.Name @Pct(b)</div>
-                            }
+        <div class="live-views">
+            <button class="@(showResources ? "" : "on")" @onclick="() => showResources = false">Scoreboard</button>
+            <button class="@(showResources ? "on" : "")" @onclick="() => showResources = true">Resources</button>
+        </div>
+        @if (showResources)
+        {
+            <LiveResources Snapshot="snap2" Me="me" />
+        }
+        else
+        {
+            <div class="live-grid">
+                <aside class="live-side">
+                    <div class="head">
+                        <span class="lflag big" style="background:@LiveFlags.Color(me.Flag)">@LiveFlags.Initial(CountryNames.Display(me))</span>
+                        <div>
+                            <h3>@CountryNames.Display(me)</h3>
+                            <div class="muted">You@(PlayerOf(snap2, me.Id) is { } pn ? " · " + pn : "")</div>
                         </div>
-                        <div class="lstat"><span>Base: @dw.BaseTotal.ToString("N0")</span></div>
-                        @foreach (var (label, from, part) in Parts(dw))
+                        <span class="spacer"></span>
+                        <span class="lrank">#@me.VictoryRank</span>
+                    </div>
+                    <div class="lstat"><span>Victory score</span><span><LiveStat Value="new StatValue(me.VictoryScore)" /> <span class="lr">#@me.VictoryRank</span></span></div>
+                    <div class="lstat">
+                        <span>Diplomatic weight</span>
+                        @if (dw is null)
                         {
-                            <div class="lstat"><span>@label: @part.Total.ToString("N0")</span></div>
+                            <span>—</span>
+                        }
+                        else
+                        {
+                            <span>@(dw.Approximate ? "≈ " : "")@dw.Real.ToString("N0")</span>
+                        }
+                    </div>
+                    @if (dw is not null)
+                    {
+                        @if (dw.Real < 0)
+                        {
+                            <div class="lstat"><span></span><span class="ovf">In game: 0 (negative weight is shown as 0)</span></div>
+                        }
+                        <details class="ldiplo">
+                            <summary>Breakdown</summary>
+                            <div class="lstat"><span>Total: @dw.Real.ToString("N0")</span></div>
                             <div class="lines">
-                                <div>From @from: @part.Base.ToString("N0") <span class="muted">(@part.Input.ToString("N0") × @part.Factor.ToString("0.###"))</span></div>
-                                @foreach (var b in part.Bonuses)
+                                @foreach (var b in dw.Overall)
                                 {
                                     <div class="@BonusClass(b)">@b.Name @Pct(b)</div>
                                 }
                             </div>
-                        }
-                        <p class="muted">@DiploBreakdown.NotCalculated Some conditional mod resolutions are not counted either.</p>
-                    </details>
-                }
-                <div class="lstat"><span>Military power</span><span><LiveStat Value="new StatValue(me.MilitaryPower)" />@MyRank(BoardStat.Military)</span></div>
-                <div class="lstat"><span>Economy power</span><span><LiveStat Value="new StatValue(me.EconomyPower)" />@MyRank(BoardStat.Economy)</span></div>
-                <div class="lstat"><span>Tech power</span><span><LiveStat Value="new StatValue(me.TechPower)" />@MyRank(BoardStat.Tech)</span></div>
-                <div class="lstat"><span>Fleet size</span><span><LiveStat Value="new StatValue(me.FleetSize)" />@MyRank(BoardStat.Fleet)</span></div>
-                <div class="lstat"><span>Empire size</span><span><LiveStat Value="new StatValue(me.EmpireSize)" />@MyRank(BoardStat.EmpireSize)</span></div>
-                <div class="lstat"><span>Pops</span><span><LiveStat Value="new StatValue(me.Pops)" />@MyRank(BoardStat.Pops)</span></div>
-                <p class="muted">Known empires: @rows.Count(r => r.Known && !r.IsViewer) of @(rows.Count - 1)</p>
-            </aside>
-            <div class="live-board" @ref="boardEl">
-                <div class="lhdr"><span>#</span><span></span><span>Empire</span>@foreach (var (stat, label) in Columns)
+                            <div class="lstat"><span>Base: @dw.BaseTotal.ToString("N0")</span></div>
+                            @foreach (var (label, from, part) in Parts(dw))
+                            {
+                                <div class="lstat"><span>@label: @part.Total.ToString("N0")</span></div>
+                                <div class="lines">
+                                    <div>From @from: @part.Base.ToString("N0") <span class="muted">(@part.Input.ToString("N0") × @part.Factor.ToString("0.###"))</span></div>
+                                    @foreach (var b in part.Bonuses)
+                                    {
+                                        <div class="@BonusClass(b)">@b.Name @Pct(b)</div>
+                                    }
+                                </div>
+                            }
+                            <p class="muted">@DiploBreakdown.NotCalculated Some conditional mod resolutions are not counted either.</p>
+                        </details>
+                    }
+                    <div class="lstat"><span>Military power</span><span><LiveStat Value="new StatValue(me.MilitaryPower)" />@MyRank(BoardStat.Military)</span></div>
+                    <div class="lstat"><span>Economy power</span><span><LiveStat Value="new StatValue(me.EconomyPower)" />@MyRank(BoardStat.Economy)</span></div>
+                    <div class="lstat"><span>Tech power</span><span><LiveStat Value="new StatValue(me.TechPower)" />@MyRank(BoardStat.Tech)</span></div>
+                    <div class="lstat"><span>Fleet size</span><span><LiveStat Value="new StatValue(me.FleetSize)" />@MyRank(BoardStat.Fleet)</span></div>
+                    <div class="lstat"><span>Empire size</span><span><LiveStat Value="new StatValue(me.EmpireSize)" />@MyRank(BoardStat.EmpireSize)</span></div>
+                    <div class="lstat"><span>Pops</span><span><LiveStat Value="new StatValue(me.Pops)" />@MyRank(BoardStat.Pops)</span></div>
+                    <p class="muted">Known empires: @rows.Count(r => r.Known && !r.IsViewer) of @(rows.Count - 1)</p>
+                </aside>
+                <div class="live-board" @ref="boardEl">
+                    <div class="lhdr"><span>#</span><span></span><span>Empire</span>@foreach (var (stat, label) in Columns)
+                        {
+                            <button class="lsort @(sort == stat ? "active" : "")" title="@SortTip(stat)" @onclick="() => SetSort(stat)">@label@(sort == stat ? (worstFirst ? " ▲" : " ▼") : "")</button>
+                        }</div>
+                    @foreach (var r in sorted)
                     {
-                        <button class="lsort @(sort == stat ? "active" : "")" title="@SortTip(stat)" @onclick="() => SetSort(stat)">@label@(sort == stat ? (worstFirst ? " ▲" : " ▼") : "")</button>
-                    }</div>
-                @foreach (var r in sorted)
-                {
-                    <div @key="r.Id" class="lrow @(r.IsViewer ? "me" : "") @(r.Known ? "" : "unknown")" data-id="@r.Id" data-rank="@r.Rank">
-                        <span class="pos">@r.Rank</span>
-                        <span class="lflag" style="background:@(r.Known ? FlagColor(r.Flag) : "var(--border)")">@(r.Known ? Initial(r.Name) : "?")</span>
-                        <span class="who">@r.Name
-                            @if (r.IsViewer) { <span class="pl">YOU</span> }
-                            else if (r.PlayerName is { } player) { <span class="pl">@player</span> }
-                        </span>
-                        <span class="num"><LiveStat Value="r.Score" />@RankOf(r, BoardStat.Score)</span>
-                        <span class="num"><LiveStat Value="r.Military" />@RankOf(r, BoardStat.Military)</span>
-                        <span class="num"><LiveStat Value="r.Economy" />@RankOf(r, BoardStat.Economy)</span>
-                        <span class="num"><LiveStat Value="r.Tech" />@RankOf(r, BoardStat.Tech)</span>
-                        <span class="num"><LiveStat Value="r.Fleet" />@RankOf(r, BoardStat.Fleet)</span>
-                        <span class="num"><LiveStat Value="r.EmpireSize" />@RankOf(r, BoardStat.EmpireSize)</span>
-                        <span class="num"><LiveStat Value="r.Pops" />@RankOf(r, BoardStat.Pops)</span>
-                    </div>
-                }
+                        <div @key="r.Id" class="lrow @(r.IsViewer ? "me" : "") @(r.Known ? "" : "unknown")" data-id="@r.Id" data-rank="@r.Rank">
+                            <span class="pos">@r.Rank</span>
+                            <span class="lflag" style="background:@(r.Known ? LiveFlags.Color(r.Flag) : "var(--border)")">@(r.Known ? LiveFlags.Initial(r.Name) : "?")</span>
+                            <span class="who">@r.Name
+                                @if (r.IsViewer) { <span class="pl">YOU</span> }
+                                else if (r.PlayerName is { } player) { <span class="pl">@player</span> }
+                            </span>
+                            <span class="num"><LiveStat Value="r.Score" />@RankOf(r, BoardStat.Score)</span>
+                            <span class="num"><LiveStat Value="r.Military" />@RankOf(r, BoardStat.Military)</span>
+                            <span class="num"><LiveStat Value="r.Economy" />@RankOf(r, BoardStat.Economy)</span>
+                            <span class="num"><LiveStat Value="r.Tech" />@RankOf(r, BoardStat.Tech)</span>
+                            <span class="num"><LiveStat Value="r.Fleet" />@RankOf(r, BoardStat.Fleet)</span>
+                            <span class="num"><LiveStat Value="r.EmpireSize" />@RankOf(r, BoardStat.EmpireSize)</span>
+                            <span class="num"><LiveStat Value="r.Pops" />@RankOf(r, BoardStat.Pops)</span>
+                        </div>
+                    }
+                </div>
             </div>
-        </div>
+        }
     }
 </div>
 
@@ -163,6 +174,7 @@
     IReadOnlyDictionary<int, IReadOnlyDictionary<BoardStat, int>> ranks = new Dictionary<int, IReadOnlyDictionary<BoardStat, int>>();
     BoardStat sort = BoardStat.Score;
     bool worstFirst;
+    bool showResources; // the Resources view tab instead of the scoreboard, kept while the page is open
 
     static readonly (BoardStat Stat, string Label)[] Columns =
     [
@@ -244,7 +256,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (rows.Count == 0 || builtFor is null || animatedFor == builtFor + "|" + viewer + "|" + sort + "|" + worstFirst) return;
+        // The board is not rendered under the Resources tab; it animates when the scoreboard shows again.
+        if (showResources || rows.Count == 0 || builtFor is null || animatedFor == builtFor + "|" + viewer + "|" + sort + "|" + worstFirst) return;
         animatedFor = builtFor + "|" + viewer + "|" + sort + "|" + worstFirst;
         try
         {
@@ -256,8 +269,6 @@
 
     static string? PlayerOf(GameSnapshot s, int id) => s.Players.FirstOrDefault(p => p.CountryId == id)?.Name;
 
-    static string Initial(string name) => name.Length > 0 && name != "???" ? char.ToUpperInvariant(name[0]).ToString() : "?";
-
     static string Ago(DateTime utc)
     {
         var span = DateTime.UtcNow - utc;
@@ -265,21 +276,6 @@
         if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes} min ago";
         if (span.TotalHours < 48) return $"{(int)span.TotalHours} h ago";
         return $"{(int)span.TotalDays} days ago";
-    }
-
-    static readonly Dictionary<string, string> Colors = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["red"] = "#b3261e", ["dark_red"] = "#7a1a14", ["burgundy"] = "#6d1b33", ["orange"] = "#d9761e", ["yellow"] = "#d6b31f",
-        ["light_green"] = "#6fbf4a", ["green"] = "#2e7d32", ["dark_green"] = "#1e4d22", ["turquoise"] = "#1fa7a0", ["teal"] = "#18736e",
-        ["light_blue"] = "#4aa3df", ["blue"] = "#2b5f9e", ["dark_blue"] = "#1a3566", ["indigo"] = "#3f3a8f", ["purple"] = "#6a3d9a",
-        ["pink"] = "#d0679d", ["light_grey"] = "#a6adb5", ["grey"] = "#6b737c", ["dark_grey"] = "#3c4249", ["black"] = "#1b1d21",
-        ["white"] = "#e8ebee", ["brown"] = "#7a5230", ["dark_brown"] = "#4d321c", ["beige"] = "#c8b28a",
-    };
-
-    static string FlagColor(CountryFlag? flag)
-    {
-        var name = flag?.Colors.FirstOrDefault(c => !string.Equals(c, "null", StringComparison.OrdinalIgnoreCase));
-        return name is not null && Colors.TryGetValue(name, out var hex) ? hex : "#3a4a5c";
     }
 
     public async ValueTask DisposeAsync()

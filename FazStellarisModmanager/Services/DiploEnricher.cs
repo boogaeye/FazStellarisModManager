@@ -24,7 +24,7 @@ public sealed class DiploEnricher(ModManagerService manager)
         lock (_gate)
         {
             if (manager.Library.Count == 0) manager.RefreshLibrary();
-            var paths = ContentPaths();
+            var paths = LiveContentPaths.For(manager);
             var key = string.Join("|", paths.Select(p => p.Path));
             if (_context is null || key != _key)
             {
@@ -33,17 +33,6 @@ public sealed class DiploEnricher(ModManagerService manager)
             }
             return _context.Enrich(s);
         }
-    }
-
-    List<(string Name, string Path, bool IsBase)> ContentPaths()
-    {
-        var list = new List<(string, string, bool)>();
-        if (manager.Resolve().GameDir is { } g) list.Add(("game", g, true));
-        var byRel = manager.Library.GroupBy(m => m.DescriptorRel, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
-        foreach (var e in manager.ImportCurrent("live").Mods)
-            if (byRel.TryGetValue(e.DescriptorRel, out var mod)) list.Add((mod.Name, mod.ContentPath, false));
-        return list;
     }
 
     static DiploContext Load(List<(string Name, string Path, bool IsBase)> paths)

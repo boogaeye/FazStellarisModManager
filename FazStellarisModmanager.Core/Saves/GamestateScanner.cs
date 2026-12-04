@@ -63,7 +63,10 @@ public static class GamestateScanner
             else if (r.Is(key, "leaders") || r.Is(key, "council_positions") || r.Is(key, "pop_factions") || r.Is(key, "species_db"))
                 sections[r.Text(key)] = b;
         }
-        AttachRosters(data, countries, refs, players.Select(p => p.CountryId).ToHashSet(), sections);
+        var playerIds = players.Select(p => p.CountryId).ToHashSet();
+        AttachRosters(data, countries, refs, playerIds, sections);
+        for (var i = 0; i < countries.Count; i++)
+            if (!playerIds.Contains(countries[i].Id)) countries[i] = countries[i] with { Budget = null };
         return (players, countries, BuildCommunity(community, resolutionTypes),
             megas.ToDictionary(e => e.Key, e => (IReadOnlyList<string>)e.Value), globalFlags);
     }
@@ -335,6 +338,10 @@ public static class GamestateScanner
     {
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
         var blocks = new Dictionary<string, PdxBlock>(StringComparer.Ordinal);
+        var stock = new Dictionary<string, double>(StringComparer.Ordinal);
+        var income = new List<BudgetLine>();
+        var expenses = new List<BudgetLine>();
+        var hasBudget = false;
         var r = new Reader(data, range.Start, range.End);
         while (r.NextEntry(out var key, out var value, out var body))
         {
@@ -342,6 +349,8 @@ public static class GamestateScanner
             if (body is { } b)
             {
                 if (CountryBlocks.Contains(name)) blocks[name] = Parse(data, b);
+                else if (name == "modules") ReadStockpiles(data, b, stock);
+                else if (name == "budget") hasBudget |= ReadLastMonth(data, b, income, expenses);
             }
             else if (value is { } v)
             {
@@ -352,10 +361,52 @@ public static class GamestateScanner
         refs = new RosterRefs(Ids(blocks.GetValueOrDefault("owned_leaders")),
             Ids(blocks.GetValueOrDefault("government")?.GetBlock("council_positions")),
             Long(fields.GetValueOrDefault("founder_species_ref")));
-        return Build(id, fields, blocks);
+        return Build(id, fields, blocks, stock, income, expenses, hasBudget);
     }
 
-    static SaveCountry Build(int id, Dictionary<string, string> f, Dictionary<string, PdxBlock> b)
+    // modules={ ...big blocks... standard_economy_module={ resources={ energy=1 } } }: only the economy module is parsed.
+    static void ReadStockpiles(byte[] data, (int Start, int End) range, Dictionary<string, double> stock)
+    {
+        var r = new Reader(data, range.Start, range.End);
+        while (r.NextEntry(out var key, out _, out var body))
+        {
+            if (body is not { } b || !r.Is(key, "standard_economy_module")) continue;
+            foreach (var e in Parse(data, b).GetBlock("resources")?.Entries ?? [])
+                if (e.Value is string s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) stock[e.Key] = d;
+            return;
+        }
+    }
+
+    // budget={ current_month={...} last_month={ income={ cat={ res=x } } expenses=... trade_income={ monthly_trades={...} } trade_expenses=... } }
+    static bool ReadLastMonth(byte[] data, (int Start, int End) range, List<BudgetLine> income, List<BudgetLine> expenses)
+    {
+        var r = new Reader(data, range.Start, range.End);
+        while (r.NextEntry(out var key, out _, out var body))
+        {
+            if (body is not { } b || !r.Is(key, "last_month")) continue;
+            var m = new Reader(data, b.Start, b.End);
+            while (m.NextEntry(out var k, out _, out var mb))
+            {
+                if (mb is not { } blk) continue;
+                if (m.Is(k, "income") || m.Is(k, "trade_income")) AddLines(Parse(data, blk), income);
+                else if (m.Is(k, "expenses") || m.Is(k, "trade_expenses")) AddLines(Parse(data, blk), expenses);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    static void AddLines(PdxBlock categories, List<BudgetLine> lines)
+    {
+        foreach (var c in categories.Entries)
+            if (c.Value is PdxBlock cb)
+                foreach (var e in cb.Entries)
+                    if (e.Value is string s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+                        lines.Add(new BudgetLine(c.Key, e.Key, d));
+    }
+
+    static SaveCountry Build(int id, Dictionary<string, string> f, Dictionary<string, PdxBlock> b,
+        Dictionary<string, double> stock, List<BudgetLine> income, List<BudgetLine> expenses, bool hasBudget)
     {
         double Num(string k) => f.TryGetValue(k, out var v) && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
 
@@ -432,7 +483,20 @@ public static class GamestateScanner
             techs,
             holdings,
             Flags: flags,
-            Ethics: ethics);
+            Ethics: ethics,
+            Resources: Resources(stock, income, expenses),
+            Budget: hasBudget ? new CountryBudget(income, expenses) : null);
+    }
+
+    static Dictionary<string, ResourceAmounts> Resources(Dictionary<string, double> stock, List<BudgetLine> income, List<BudgetLine> expenses)
+    {
+        var net = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var l in income) net[l.Resource] = net.GetValueOrDefault(l.Resource) + l.Amount;
+        foreach (var l in expenses) net[l.Resource] = net.GetValueOrDefault(l.Resource) - l.Amount;
+        var result = new Dictionary<string, ResourceAmounts>(StringComparer.Ordinal);
+        foreach (var k in stock.Keys.Concat(net.Keys).Distinct())
+            result[k] = new ResourceAmounts(stock.TryGetValue(k, out var s) ? s : null, net.GetValueOrDefault(k));
+        return result;
     }
 
     // { variables={ { key="adjective" value={ key="Fazbear" } } … } } → adjective → Fazbear (first wins).

@@ -44,6 +44,71 @@ public class LiveFilterTests
         Assert.Empty(unknown.Techs);
     }
 
+    static GameSnapshot Economy(GameSnapshot s) => s with
+    {
+        Countries = s.Countries.Select(c => c with
+        {
+            Resources = new Dictionary<string, ResourceAmounts> { ["energy"] = new ResourceAmounts(10 * (c.Id + 1), c.Id) },
+            Budget = c.Id <= 1 ? new CountryBudget([new("country_base", "energy", 1)], []) : null,
+        }).ToList(),
+    };
+
+    [Fact]
+    public void Off_strips_every_resource_and_budget()
+    {
+        var f = LiveFilter.For(Economy(S()), 1, ResourceSharing.Off);
+        Assert.All(f.Countries, c => { Assert.Null(c.Resources); Assert.Null(c.Budget); });
+        Assert.Equal(ResourceSharing.Off, f.Sharing);
+    }
+
+    [Fact]
+    public void Own_keeps_only_the_viewers_resources_and_budget()
+    {
+        var f = LiveFilter.For(Economy(S()), 1, ResourceSharing.Own);
+        var mine = f.Countries.Single(c => c.Id == 1);
+        Assert.NotNull(mine.Resources);
+        Assert.NotNull(mine.Budget);
+        var host = f.Countries.Single(c => c.Id == 0);
+        Assert.Null(host.Resources);
+        Assert.Null(host.Budget);
+        Assert.Equal(ResourceSharing.Own, f.Sharing);
+    }
+
+    [Fact]
+    public void Everyone_shares_contacted_resources_but_never_another_budget()
+    {
+        var f = LiveFilter.For(Economy(S()), 1, ResourceSharing.Everyone);
+        var mine = f.Countries.Single(c => c.Id == 1);
+        Assert.NotNull(mine.Resources);
+        Assert.NotNull(mine.Budget);
+        var host = f.Countries.Single(c => c.Id == 0);
+        Assert.Equal(10, host.Resources!["energy"].Stockpile);
+        Assert.Null(host.Budget);
+        Assert.Null(f.Countries.Single(c => c.Id == 2).Resources);
+        Assert.Equal(ResourceSharing.Everyone, f.Sharing);
+    }
+
+    [Fact]
+    public void Tech_only_view_carries_no_resources()
+    {
+        var f = LiveFilter.TechOnly(Economy(S()), 1);
+        var mine = Assert.Single(f.Countries);
+        Assert.Null(mine.Resources);
+        Assert.Null(mine.Budget);
+        Assert.Equal(ResourceSharing.Off, f.Sharing);
+    }
+
+    [Fact]
+    public void Unfiltered_snapshot_has_no_sharing_mark() => Assert.Null(Economy(S()).Sharing);
+
+    [Fact]
+    public void No_viewer_marks_the_sharing()
+    {
+        var f = LiveFilter.For(Economy(S()), null, ResourceSharing.Everyone);
+        Assert.Empty(f.Countries);
+        Assert.Equal(ResourceSharing.Everyone, f.Sharing);
+    }
+
     [Fact]
     public void No_viewer_sends_players_only()
     {

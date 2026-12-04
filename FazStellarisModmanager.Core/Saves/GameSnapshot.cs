@@ -61,6 +61,15 @@ public sealed record CountryRoster(
 public sealed record GalacticCommunity(IReadOnlyList<int> Members, IReadOnlyList<int> Council, IReadOnlyList<string> PassedResolutions,
     int? Leader = null, bool Empire = false);
 
+/// <summary>A resource's stockpile (null when the country holds none of it) and its net monthly change (last month's income minus expenses).</summary>
+public sealed record ResourceAmounts(double? Stockpile, double Net);
+
+/// <summary>One line of a country's budget: what a category (country_base, planet_buildings, monthly_trades, ...) brought in or cost in one resource, positive.</summary>
+public sealed record BudgetLine(string Category, string Resource, double Amount);
+
+/// <summary>A country's budget for last month: income and expense lines (expenses stored positive).</summary>
+public sealed record CountryBudget(IReadOnlyList<BudgetLine> Income, IReadOnlyList<BudgetLine> Expenses);
+
 /// <summary>The parts of a save's country the Live Game tab uses. Numbers are as stored (full precision, not wrapped).</summary>
 public sealed record SaveCountry(
     int Id,
@@ -83,7 +92,9 @@ public sealed record SaveCountry(
     CountryHoldings? Holdings = null,
     CountryRoster? Roster = null,
     IReadOnlyList<string>? Flags = null,
-    IReadOnlyList<string>? Ethics = null);
+    IReadOnlyList<string>? Ethics = null,
+    IReadOnlyDictionary<string, ResourceAmounts>? Resources = null,
+    CountryBudget? Budget = null);
 
 /// <summary>
 /// What the Live Game tab knows about one save. TechOnly snapshots (<see cref="SaveReader.ReadTechs"/>,
@@ -103,7 +114,8 @@ public sealed record GameSnapshot(
     IReadOnlyList<string>? GlobalFlags = null,
     IReadOnlyList<string>? Dlcs = null,
     GalaxySettings? Galaxy = null,
-    bool TechOnly = false);
+    bool TechOnly = false,
+    ResourceSharing? Sharing = null);
 
 /// <summary>Galaxy setup values from the save's top-level galaxy block: when the mid and end game start, in years after the game start.</summary>
 public sealed record GalaxySettings(int? MidGameStart, int? EndGameStart, int? VictoryYear);

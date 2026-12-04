@@ -64,7 +64,7 @@ public sealed class SessionService(ModManagerService manager, IWorkshopService? 
     public DateTime? HostLiveReceivedUtc => _hostLiveReceivedUtc;
 
     /// <summary>What the host streams: as host, this host's effective toggles; as client, what the host said (null until it does).</summary>
-    public StreamingState? HostStreaming => _host is { } h ? StreamModes.StateFor(h.Mode) : _client?.Streaming;
+    public StreamingState? HostStreaming => _host is { } h ? StreamModes.StateFor(h.Mode, h.Sharing) : _client?.Streaming;
 
     /// <summary>Host only: the date of the save last sent to players in the current mode (null when none was sent yet).</summary>
     public string? LastLiveSentDate => _host?.LastLiveSentDate;
@@ -378,6 +378,17 @@ public sealed class SessionService(ModManagerService manager, IWorkshopService? 
         RaiseChanged();
     });
 
+    /// <summary>Saves what the host shares of the live game's economy (resources on/off, and everyone's or only the viewer's) and applies it while hosting.</summary>
+    public Task SetResourceSharingAsync(bool resources, bool everyone) => Task.Run(() =>
+    {
+        lock (_streamGate)
+        {
+            SaveSettings(s => s with { StreamResources = resources, StreamResourcesEveryone = everyone });
+            if (_host is { } host) host.SetResourceSharing(StreamModes.SharingFor(resources, everyone));
+        }
+        RaiseChanged();
+    });
+
     // Under _streamGate. Live game streams from the shared full reader, leased only in that mode; technology from a light
     // tech-only reader of its own, which starts with the full reader's save (if any) so players get techs straight away;
     // off reads nothing. The host is given the new source's newest save (null when it has none yet) before the switch,
@@ -407,6 +418,7 @@ public sealed class SessionService(ModManagerService manager, IWorkshopService? 
             }
             current = _techLive.Current ?? live?.Current;
         }
+        host.SetResourceSharing(StreamModes.SharingFor(manager.Settings));
         host.UpdateLive(current);
         host.SetMode(mode);
     }

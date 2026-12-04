@@ -1,0 +1,315 @@
+@implements IDisposable
+@using FazStellarisModmanager.Services
+@inject LiveResourceService Catalogs
+@using ResourceGroup = FazStellarisModmanager.Core.Saves.ResourceGroup
+
+<div class="live-res">
+    @if (Catalogs.IsLoading)
+    {
+        <p class="live-note muted"><small>Loading resource names and icons…</small></p>
+    }
+    @switch (state)
+    {
+        case ResourcePanel.NotShared:
+            <p class="live-note">The host isn't sharing resources. Ask the host to turn on Resources in the Session tab.</p>
+            break;
+        case ResourcePanel.NoData:
+            <p class="live-note">This save has no resource data.</p>
+            break;
+        case ResourcePanel.Ready:
+            <div class="res-body">
+                @if (canCompare)
+                {
+                    <div class="res-switch">
+                        <span class="seg">
+                            <button type="button" class="@(compare ? "" : "on")" @onclick="() => ShowCompare(false)">My empire</button>
+                            <button type="button" class="@(compare ? "on" : "")" @onclick="() => ShowCompare(true)">Compare</button>
+                        </span>
+                    </div>
+                }
+                @if (compare && canCompare)
+                {
+                    <div class="tools">
+                        @foreach (var (g, label) in Chips)
+                        {
+                            <button type="button" class="chip @(g == group ? "on" : "")" @onclick="() => SetGroup(g)">@label</button>
+                        }
+                        <span class="spacer"></span>
+                        <span class="seg">
+                            <button type="button" class="@(income ? "" : "on")" @onclick="() => SetIncome(false)">Stockpile</button>
+                            <button type="button" class="@(income ? "on" : "")" @onclick="() => SetIncome(true)">Income / month</button>
+                        </span>
+                        <label class="inline"><input type="checkbox" @bind="playersOnly" @bind:after="Rebuild" /> Players only</label>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th class="l">#</th>
+                                    <th class="l">Empire</th>
+                                    @foreach (var key in columns)
+                                    {
+                                        var def = catalog.Find(key);
+                                        var active = IsSortKey(key);
+                                        <th class="@(active ? "act" : "")">
+                                            <button type="button" title="Click to sort; click again to flip best/worst" @onclick="() => SetSort(key)">@if (def.IconUri is { } icon)
+                                                {
+                                                    <img src="@icon" alt="" />
+                                                }@def.Name@(ResourceCatalog.IsResearch(key) ? " / month" : "")@(active ? (worstFirst ? " ▲" : " ▼") : "")</button>
+                                        </th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 0; i < sorted.Count; i++)
+                                {
+                                    var row = sorted[i];
+                                    var b = row.Board;
+                                    <tr @key="b.Id" class="@(b.IsViewer ? "me" : "") @(b.Known ? "" : "unknown")">
+                                        <td class="l">@(i + 1)</td>
+                                        <td class="l who">
+                                            <span class="lflag" style="background:@(b.Known ? LiveFlags.Color(b.Flag) : "var(--border)")">@(b.Known ? LiveFlags.Initial(b.Name) : "?")</span>@b.Name
+                                            @if (b.IsViewer) { <span class="pl">YOU</span> }
+                                            else if (b.PlayerName is { } player) { <span class="pl">@player</span> }
+                                        </td>
+                                        @foreach (var key in columns)
+                                        {
+                                            var act = IsSortKey(key) ? "act" : "";
+                                            if (ResourceCompare.Value(row, key, income) is { } v)
+                                            {
+                                                var rank = RankOf(b.Id, key);
+                                                <td class="@act" title="@ResourceFormat.Exact(v)">@Cell(v, key)@if (rank is { } n)
+                                                    {
+                                                        <span class="r @(n == 1 ? "top" : "")">#@n</span>
+                                                    }</td>
+                                            }
+                                            else
+                                            {
+                                                <td class="@act">?</td>
+                                            }
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                else
+                {
+                    <div class="mine">
+                        <div>
+                            @foreach (var g in groups)
+                            {
+                                <div class="grp">
+                                    <h4>@GroupName(g.Group)
+                                        @if (g.Group == ResourceGroup.Research)
+                                        {
+                                            <span class="m">monthly only, never stockpiled</span>
+                                        }
+                                    </h4>
+                                    <div class="cells">
+                                        @foreach (var c in g.Cards)
+                                        {
+                                            var research = ResourceCatalog.IsResearch(c.Def.Key);
+                                            <button type="button" @key="c.Def.Key" class="res @(IsSelected(c) ? "sel" : "") @(research ? "monthly" : "")" @onclick="() => Select(c.Def.Key)">
+                                                @if (c.Def.IconUri is { } icon)
+                                                {
+                                                    <img src="@icon" alt="" />
+                                                }
+                                                else
+                                                {
+                                                    <span class="noicon"></span>
+                                                }
+                                                <span class="n"><span class="nm">@c.Def.Name</span>@if (c.Def.ModName is { } mod)
+                                                    {
+                                                        <span class="tag" title="@mod">@mod</span>
+                                                    }</span>
+                                                @if (research)
+                                                {
+                                                    <span class="v @Tone(c.Net)">@ResourceFormat.Net(c.Net)</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="v" title="@ResourceFormat.Exact(c.Stockpile ?? 0)">@ResourceFormat.Compact(c.Stockpile ?? 0)</span>
+                                                    <span class="d @Tone(c.Net)">@ResourceFormat.Net(c.Net)</span>
+                                                }
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                            <p class="note">Values from the latest save: stockpiles as saved, nets over the whole of last month. Resources at 0 with no income are left out. Hover a stockpile for the exact number.</p>
+                        </div>
+                        @if (card is not null)
+                        {
+                            <aside class="side">
+                                <h3>@if (card.Def.IconUri is { } icon)
+                                    {
+                                        <img src="@icon" alt="" />
+                                    }@card.Def.Name</h3>
+                                @if (!ResourceCatalog.IsResearch(card.Def.Key))
+                                {
+                                    <div class="tot"><span class="muted">Stockpile</span><b>@ResourceFormat.Exact(card.Stockpile ?? 0)</b></div>
+                                }
+                                <div class="tot"><span class="muted">Last month</span><b class="@Tone(card.Net)" >@ResourceFormat.ExactNet(card.Net)</b></div>
+                                @if (breakdown is not null)
+                                {
+                                    @Lines("Income", breakdown.IncomeTotal, breakdown.Income, 1, allIncome, () => allIncome = true)
+                                    @Lines("Expenses", breakdown.ExpenseTotal, breakdown.Expenses, -1, allExpenses, () => allExpenses = true)
+                                }
+                            </aside>
+                        }
+                    </div>
+                }
+            </div>
+            break;
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public GameSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public SaveCountry Me { get; set; } = default!;
+
+    const int TopLines = 5;
+
+    static readonly (ResourceGroup? Group, string Label)[] Chips =
+    [
+        (ResourceGroup.Economy, "Economy"), (ResourceGroup.Research, "Research"), (ResourceGroup.Strategic, "Strategic"),
+        (ResourceGroup.Mods, "From mods"), (null, "All"),
+    ];
+
+    ResourcePanel state;
+    bool canCompare;
+    bool compare; // the Compare view instead of My empire
+    ResourceCatalog catalog = ResourceCatalog.Empty;
+
+    // My empire
+    IReadOnlyList<ResourceCardGroup> groups = [];
+    string? selected;
+    ResourceCard? card;
+    ResourceBreakdown? breakdown;
+    bool allIncome, allExpenses; // "+ N more" clicked
+
+    // Compare
+    ResourceGroup? group = ResourceGroup.Economy; // null = All
+    bool income;
+    bool playersOnly;
+    string? sortKey;
+    bool worstFirst;
+    IReadOnlyList<string> columns = [];
+    IReadOnlyList<CompareRow> sorted = [];
+    IReadOnlyDictionary<int, IReadOnlyDictionary<string, int>> ranks = new Dictionary<int, IReadOnlyDictionary<string, int>>();
+
+    protected override void OnInitialized()
+    {
+        Catalogs.Changed += OnCatalogChanged;
+        Catalogs.EnsureLoaded();
+    }
+
+    protected override void OnParametersSet() => Rebuild();
+
+    void OnCatalogChanged() => _ = InvokeAsync(() => { Rebuild(); StateHasChanged(); });
+
+    void Rebuild()
+    {
+        state = ResourceView.State(Snapshot, Me);
+        canCompare = ResourceView.CanCompare(Snapshot);
+        if (state != ResourcePanel.Ready) return;
+        catalog = Catalogs.Current;
+
+        groups = ResourceView.Cards(Me, catalog);
+        var cards = groups.SelectMany(g => g.Cards).ToList();
+        card = cards.FirstOrDefault(IsSelected);
+        if (card is null)
+        {
+            selected = ResourceView.DefaultSelection(groups);
+            card = cards.FirstOrDefault(IsSelected);
+            allIncome = allExpenses = false;
+        }
+        breakdown = card is null ? null : ResourceView.Breakdown(Me, card.Def.Key, catalog);
+
+        if (compare && canCompare)
+        {
+            var rows = ResourceCompare.Rows(Snapshot, Me.Id, playersOnly);
+            columns = ResourceCompare.Columns(rows, group, catalog);
+            if (sortKey is null || !columns.Contains(sortKey, StringComparer.OrdinalIgnoreCase))
+            {
+                sortKey = columns.FirstOrDefault();
+                worstFirst = false;
+            }
+            sorted = sortKey is null
+                ? rows.Where(r => r.Board.Known).Concat(rows.Where(r => !r.Board.Known)).ToList()
+                : ResourceCompare.Sort(rows, sortKey, income, worstFirst);
+            ranks = ResourceCompare.Ranks(rows, columns, income);
+        }
+    }
+
+    void ShowCompare(bool on)
+    {
+        compare = on;
+        Rebuild();
+    }
+
+    void Select(string key)
+    {
+        selected = key;
+        allIncome = allExpenses = false;
+        Rebuild();
+    }
+
+    void SetGroup(ResourceGroup? g)
+    {
+        if (g == group) return;
+        group = g;
+        sortKey = null; // the new group's first column
+        Rebuild();
+    }
+
+    void SetIncome(bool on)
+    {
+        income = on;
+        Rebuild();
+    }
+
+    void SetSort(string key)
+    {
+        if (IsSortKey(key)) worstFirst = !worstFirst;
+        else { sortKey = key; worstFirst = false; }
+        Rebuild();
+    }
+
+    bool IsSelected(ResourceCard c) => string.Equals(c.Def.Key, selected, StringComparison.OrdinalIgnoreCase);
+
+    bool IsSortKey(string key) => string.Equals(key, sortKey, StringComparison.OrdinalIgnoreCase);
+
+    int? RankOf(int id, string key) => ranks.TryGetValue(id, out var m) && m.TryGetValue(key, out var n) ? n : null;
+
+    /// <summary>Net income for income mode and research, else the stockpile.</summary>
+    string Cell(double v, string key) => income || ResourceCatalog.IsResearch(key) ? ResourceFormat.Net(v) : ResourceFormat.Compact(v);
+
+    static string Tone(double v) => ResourceView.IsZero(v) ? "zero" : v > 0 ? "pos" : "neg";
+
+    static string GroupName(ResourceGroup g) => g switch
+    {
+        ResourceGroup.Economy => "Economy",
+        ResourceGroup.Research => "Research",
+        ResourceGroup.Strategic => "Strategic",
+        _ => "From mods",
+    };
+
+    /// <summary>One side of the breakdown: the total, the biggest lines and "+ N more". <paramref name="sign"/> -1 shows expenses as negatives.</summary>
+    RenderFragment Lines(string title, double total, IReadOnlyList<BreakdownLine> lines, int sign, bool all, Action expand) =>
+        @<text>
+            <div class="hd"><span>@title</span><span class="@Tone(sign * total)">@ResourceFormat.NetWhole(sign * total)</span></div>
+            @foreach (var l in all ? lines : lines.Take(TopLines))
+            {
+                <div class="ln"><span title="@l.Name">@l.Name</span><span class="@Tone(sign * l.Amount)">@ResourceFormat.ExactNet(sign * l.Amount)</span></div>
+            }
+            @if (!all && lines.Count > TopLines)
+            {
+                <button type="button" class="more" @onclick="expand">+ @(lines.Count - TopLines) more</button>
+            }
+        </text>;
+
+    public void Dispose() => Catalogs.Changed -= OnCatalogChanged;
+}

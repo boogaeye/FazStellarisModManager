@@ -50,6 +50,8 @@ public class AppSettingsTests
         Assert.Null(s.HostPort);
         Assert.False(s.StreamLiveGame);
         Assert.True(s.StreamTechnology);
+        Assert.True(s.StreamResources);
+        Assert.False(s.StreamResourcesEveryone);
     }
 
     [Fact]
@@ -66,6 +68,22 @@ public class AppSettingsTests
         Assert.Equal(5000, back.HostPort);
         Assert.True(back.StreamLiveGame);
         Assert.False(back.StreamTechnology);
+    }
+
+    [Fact]
+    public void Resource_streaming_defaults_and_round_trips()
+    {
+        using var tmp = new TempDir();
+        var file = Path.Combine(tmp.Path, "settings.json");
+        var d = new AppSettings();
+        Assert.True(d.StreamResources);
+        Assert.False(d.StreamResourcesEveryone);
+
+        SettingsStore.Save(file, new AppSettings(StreamResources: false, StreamResourcesEveryone: true));
+        var back = SettingsStore.Load(file);
+
+        Assert.False(back.StreamResources);
+        Assert.True(back.StreamResourcesEveryone);
     }
 
     [Fact]

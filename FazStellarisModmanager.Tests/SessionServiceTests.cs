@@ -403,11 +403,57 @@ public class SessionServiceTests
         Assert.Null(host.Session.HostStreaming); // not hosting
 
         await host.Session.HostAsync(0);
-        Assert.Equal(new StreamingState(true, true), host.Session.HostStreaming);
+        Assert.Equal(new StreamingState(true, true, true, false), host.Session.HostStreaming);
 
         await host.Session.SetStreamingAsync(false, false);
         Assert.Equal(new StreamingState(false, false), host.Session.HostStreaming);
         Assert.Equal((false, false), (host.SavedSettings.StreamLiveGame, host.SavedSettings.StreamTechnology));
+    }
+
+    static GameSnapshot EconomySaveAt(string path)
+    {
+        var s = SaveAt(path, false);
+        return s with
+        {
+            Countries = s.Countries.Select(c => c with
+            {
+                ContactedIds = c.Id == 1 ? [0] : c.ContactedIds,
+                Resources = new Dictionary<string, ResourceAmounts> { ["energy"] = new(c.Id + 1, 1) },
+                Budget = c.Id <= 1 ? new CountryBudget([new BudgetLine("country_base", "energy", 5)], []) : null,
+            }).ToList(),
+        };
+    }
+
+    [Fact]
+    public async Task Resource_sharing_persists_resends_and_filters_per_player()
+    {
+        using var saves = new TempDir();
+        saves.Write("mp_game/autosave.sav", "x");
+        using var full = new LiveGameService(() => saves.Path, EconomySaveAt, TimeSpan.Zero);
+        await using var host = new Rig("Hosty", "[]", live: full, readTechs: p => SaveAt(p, techOnly: true), saveGamesDir: saves.Path);
+        await using var client = new Rig("Cli", "[]");
+        await host.Session.SetStreamingAsync(true, true);
+        await host.Session.HostAsync(0);
+        await client.Session.JoinAsync("127.0.0.1", host.Session.HostPort!.Value);
+
+        await Wait.Until(() => client.Session.HostLive is { Snapshot.TechOnly: false }, "full view");
+        var own = client.Session.HostLive!.Snapshot.Countries;
+        Assert.NotNull(own.Single(c => c.Id == 1).Resources);
+        Assert.NotNull(own.Single(c => c.Id == 1).Budget);
+        Assert.Null(own.Single(c => c.Id == 0).Resources);
+        Assert.Equal(new StreamingState(true, true, true, false), client.Session.HostStreaming);
+
+        await host.Session.SetResourceSharingAsync(true, true);
+
+        Assert.Equal((true, true), (host.SavedSettings.StreamResources, host.SavedSettings.StreamResourcesEveryone));
+        await Wait.Until(() => client.Session.HostLive!.Snapshot.Countries.Single(c => c.Id == 0).Resources is { } r && r["energy"].Stockpile == 1,
+            "everyone's stockpiles");
+        Assert.Null(client.Session.HostLive!.Snapshot.Countries.Single(c => c.Id == 0).Budget);
+        await Wait.Until(() => client.Session.HostStreaming == new StreamingState(true, true, true, true), "everyone state");
+
+        await host.Session.SetResourceSharingAsync(false, true);
+        await Wait.Until(() => client.Session.HostLive!.Snapshot.Countries.All(c => c.Resources is null), "no resources");
+        await Wait.Until(() => client.Session.HostStreaming == new StreamingState(true, true, false, false), "off state");
     }
 
     [Fact]
@@ -488,7 +534,7 @@ public class SessionServiceTests
 
         await Wait.Until(() => client.Session.HostLive is { Snapshot.TechOnly: false }, "full view");
         Assert.Equal(3, client.Session.HostLive!.Snapshot.Countries.Count);
-        Assert.Equal(new StreamingState(true, true), client.Session.HostStreaming);
+        Assert.Equal(new StreamingState(true, true, true, false), client.Session.HostStreaming);
 
         await host.Session.SetStreamingAsync(false, true);
         await Wait.Until(() => client.Session.HostLive is { Snapshot.TechOnly: true }, "tech view resent from the full save");
