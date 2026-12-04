@@ -338,7 +338,8 @@ Errors (leave the type out):
 
 Warnings (never change the build):
 - **a blocked key that isn't blockable** (unknown, a hidden term's, locked, or a group): "<key> can't be blocked for custom types, so it's ignored." The build skips it.
-- **`FullDiplomaticWeight` on while the mod list has no `naval_cap_unmodified`:** "The game's −50% diplomatic weight for subjects (naval_cap_unmodified) isn't in the mod list, so the switch does nothing."
+- **`FullDiplomaticWeight` on while the mod list has no `naval_cap_unmodified` with term `naval_capacity`** (the build writes nothing then): "The game's −50% diplomatic weight for subjects (naval_cap_unmodified) isn't in the mod list, so the switch does nothing."
+- **a term with blocked values that the type doesn't set:** "<Term>: values are blocked but no starting value is set, so the game picks one." (The game's own presets always set the terms they block values of; in-game check 9.)
 
 ### Building
 - **Term values files:** a winning term values file is shipped (whole, under its own name, edited in place, every other byte the same) when it holds a changed built-in group (as today), a value a buildable type blocks, or `naval_cap_unmodified` while a buildable type has the switch. Each file is written once with all its edits.
@@ -358,9 +359,10 @@ Warnings (never change the build):
   - under each term's starting-value select, a chip per blockable value: the starting value highlighted, blocked values red and struck through with ⛔;
   - clicking a chip blocks or allows it. The starting value and a term's last allowed value can't be blocked (no toggle; the title says why);
   - in the select, blocked values are disabled and labelled "(blocked)";
-  - the section heading shows "N blocked" when any.
+  - the section heading shows "N blocked" when any;
+  - blocked keys that can't be blocked (e.g. the mod defining them was removed) are listed after the terms as removable chips, "<key> · can't be blocked ×"; removing one drops it from `Blocked`. Without this the type's warning couldn't be cleared.
 - **New type from a built-in type:** `Blocked` gets the blockable values whose `NotAllowedFor` names the source preset (the source's starting values never are), and `FullDiplomaticWeight` is on when `naval_cap_unmodified`'s `NotAllowedFor` names it. A copy of a custom type keeps both.
-- **Bonuses:** at the bottom of "Subject gets", a switch "Keep full diplomatic weight" with the note "Skips the −50% diplomatic weight the game gives most subjects (Satrapy and Doctrinal Proxy skip it too)."
+- **Bonuses:** at the bottom of "Subject gets", a switch "Keep full diplomatic weight" with the note "Skips the −50% diplomatic weight the game gives most subjects (Satrapy and Doctrinal Proxy skip it too)." The switch's own issues show under the note.
 - **Level cards:** above each side's bonus list, a "Perk name" input with the generated name as placeholder, shown when that side of the level has bonuses (the perk exists only then). Blank keeps the generated name; the name is kept when the bonuses are removed.
 - **Preview:** the new part under "Lines added to the game's term values".
 - **Logic in `VassalTermsView`** with unit tests: toggling a block (refusing the starting value and the last allowed one), the blocked count, the new-type prefill, the switch, setting a perk name, the generated perk name (shared with the builder).
@@ -370,6 +372,7 @@ Warnings (never change the build):
 6. An agreement already signed with a value blocked later: record what the game does.
 7. The switch removes the −50% from the subject's diplomatic weight.
 8. Perk names show in the specialist panel.
+9. A type that blocks values of a term it doesn't set: which value new agreements start at (a blocked one would mean the engine ignores `possible` there).
 
 ### Testing
 - **Model:** equality, hashing and the store for the new fields.
