@@ -790,6 +790,20 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .addons-page .vterm select { background: #0b1016; color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 3px 5px; font-size: 11.5px; max-width: 62%; min-width: 0; }
 .addons-page .vterm select:disabled { opacity: .7; }
 .addons-page .vterm.lock { opacity: .55; grid-column: 1 / -1; }
+.addons-page .vterm.vtc { flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 0; }
+.addons-page .vtop { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+.addons-page .vals { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; min-width: 0; }
+.addons-page .vals .v { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: #1d2633; color: var(--text); font: inherit; font-size: 11px; cursor: default; user-select: none; overflow-wrap: anywhere; }
+.addons-page .vals button.v { cursor: pointer; }
+.addons-page .vals button.v:hover { border-color: var(--accent); }
+.addons-page .vals .v.start { border-color: #2f5a88; background: #203247; color: #fff; }
+.addons-page .vals .v.start::before { content: "●"; font-size: 8px; color: var(--accent); }
+.addons-page .vals .v.no { border-color: #6b2b28; background: #2a1716; color: #e5867f; text-decoration: line-through; }
+.addons-page .vals .v.no::before { content: "⛔"; font-size: 10px; text-decoration: none; display: inline-block; }
+.addons-page .vlegend { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 8px; font-size: 11px; color: var(--muted); }
+.addons-page .vlegend .vals { margin-top: 0; }
+.addons-page .swrow { display: flex; gap: 9px; align-items: flex-start; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; }
+.addons-page .swrow .sw { margin-top: 1px; }
 .addons-page .crow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 180px; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: #141a22; margin-bottom: 5px; }
 .addons-page .crow.bad { border-color: var(--danger); }
 .addons-page .crow .cg { display: flex; gap: 7px; align-items: flex-start; min-width: 0; }
@@ -876,6 +890,8 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .addons-page .lcard .when .in { width: 44px; padding: 2px 4px; text-align: center; }
 .addons-page .lcard .sub { font-size: 10.5px; color: var(--muted); margin: 6px 0 3px; text-transform: uppercase; letter-spacing: .05em; }
 .addons-page .lcard .subn { text-transform: none; letter-spacing: 0; }
+.addons-page .lcard .pname { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 10.5px; color: var(--muted); }
+.addons-page .lcard .pname .in { flex: 1; min-width: 0; padding: 3px 6px; }
 .addons-page .lcard .mlist .mrow { grid-template-columns: minmax(0, 1fr) 62px 14px; background: var(--panel); }
 .addons-page .lcard .mlist .mrow.edit .vcell { flex-basis: 62px; }
 .addons-page .crow3, .addons-page .lhead { display: grid; grid-template-columns: 170px repeat(var(--lv, 3), minmax(0, 1fr)); gap: 12px; }

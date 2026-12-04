@@ -31,8 +31,11 @@ public class AddonBuilderVassalLevelsTests
         """;
 
     // The synthetic game with specialists (Bulwark with per-tier ranges in 10_specialists.txt), the base game's terms and the example's values,
-    // icons and ethics.
+    // icons and ethics. The term values files the build edits in place keep their line endings, so they are given with LF whatever the
+    // checkout's.
     static MarketFixture Game() => VassalFixture.GameWithSpecialists()
+        .Base(VassalFixture.ValuesFile, MarketFixture.LfText(VassalFixture.Values))
+        .Base(VassalFixture.SpecialistValuesFile, MarketFixture.LfText(VassalFixture.SpecialistValues))
         .Base(VassalFixture.TermsFile, MarketFixture.LfText(AddonBuilderVassalTests.Terms))
         .Base(AddonBuilderVassalTests.MoreValuesFile, MarketFixture.LfText(AddonBuilderVassalTests.MoreValues))
         .Base("interface/more_diplomacy.gfx", MarketFixture.LfText(AddonBuilderVassalTests.MoreSprites))

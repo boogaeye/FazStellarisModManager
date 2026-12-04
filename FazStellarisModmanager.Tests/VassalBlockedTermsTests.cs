@@ -193,6 +193,24 @@ public class VassalBlockedTermsTests
         Assert.False(types[1].FullDiplomaticWeight);
     }
 
+    [Fact]
+    public void Blank_blocked_values_are_dropped_on_load_as_blank_term_keys_are()
+    {
+        using var tmp = new TempDir();
+        var file = tmp.Write("addons.json", """
+            { "Enabled": true, "VassalTerms": { "Types": [
+                { "Key": "preset_faz_x", "Name": "X", "Description": "", "Flavor": "", "Icon": "GFX_x", "CopiedFrom": "",
+                  "Blocked": [ "", "subject_cannot_expand", "  " ] },
+                { "Key": "preset_faz_y", "Name": "Y", "Description": "", "Flavor": "", "Icon": "GFX_y", "CopiedFrom": "", "Blocked": [ " ", "" ] } ] } }
+            """);
+
+        var types = AddonSettingsStore.Load(file).VassalTerms!.Types!;
+
+        Assert.Equal(["subject_cannot_expand"], types[0].Blocked!);
+        Assert.Null(types[1].Blocked);
+        Assert.DoesNotContain(Of(types[0]), i => i.Field == nameof(SubjectType.Terms)); // no "can't be blocked" warning for an empty key
+    }
+
     // ---- What a value's possible excludes
 
     [Fact]

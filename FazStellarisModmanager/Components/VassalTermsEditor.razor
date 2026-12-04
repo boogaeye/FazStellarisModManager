@@ -148,31 +148,60 @@
                 </div>
 
                 <div class="sec">
-                    <h4>Default terms</h4>
+                    <h4>
+                        Default terms
+                        @if (VassalTermsView.BlockedCount(t, catalog) is > 0 and var blockedCount)
+                        {
+                            <span class="tag t-chg">@blockedCount blocked</span>
+                        }
+                    </h4>
+                    <div class="vlegend">
+                        <span class="vals"><span class="v start">Starting value</span><span class="v">Allowed</span><span class="v no">Blocked</span></span>
+                        @if (!ReadOnly)
+                        {
+                            <span>Click a value to block or allow it for this type.</span>
+                        }
+                    </div>
                     <div class="vterms">
                         @foreach (var choice in VassalTermsView.TermChoices(catalog))
                         {
                             var term = choice.Term.Key;
                             var current = VassalTermsView.TermValue(t, term) ?? "";
-                            <label class="vterm">
-                                <span>@choice.Term.Name</span>
-                                <select value="@current" aria-label="@choice.Term.Name" disabled="@ReadOnly" @onchange="e => SetTerm(index, term, e)">
-                                    <option value="">— not set</option>
-                                    @if (current.Length > 0 && !choice.Values.Any(x => Same(x.Key, current)))
-                                    {
-                                        <option value="@current">@(current + " (can't be used)")</option>
-                                    }
-                                    @foreach (var value in choice.Values)
-                                    {
-                                        <option value="@value.Key">@value.Name</option>
-                                    }
-                                </select>
-                            </label>
+                            var values = choice.Values.Select(x => (Info: x, State: VassalTermsView.BlockState(t, catalog, term, x.Key))).ToList();
+                            <div class="vterm vtc">
+                                <label class="vtop">
+                                    <span>@choice.Term.Name</span>
+                                    <select value="@current" aria-label="@choice.Term.Name" disabled="@ReadOnly" @onchange="e => SetTerm(index, term, e)">
+                                        <option value="">— not set</option>
+                                        @if (current.Length > 0 && !choice.Values.Any(x => Same(x.Key, current)))
+                                        {
+                                            <option value="@current">@(current + " (can't be used)")</option>
+                                        }
+                                        @foreach (var (value, state) in values)
+                                        {
+                                            <option value="@value.Key" disabled="@state.Blocked">@(state.Blocked ? value.Name + " (blocked)" : value.Name)</option>
+                                        }
+                                    </select>
+                                </label>
+                                @if (values.Count > 0)
+                                {
+                                    <div class="vals">
+                                        @foreach (var (value, state) in values)
+                                        {
+                                            @ValueChip(index, term, value, state)
+                                        }
+                                    </div>
+                                }
+                            </div>
                         }
                         <div class="vterm lock">
                             <span>@(catalog.FindTerm(VassalValidator.ForcedTerms[0].Key)?.Name ?? "Specialist role")</span>
                             <span class="muted small">@(levels is not null ? "its own specialist (see Levels)" : "none" + (specialists.Length > 0 ? $" ({specialists} are locked to their own types)" : ""))</span>
                         </div>
+                    </div>
+                    <div class="note">
+                        The starting value can't be blocked (blocked values are greyed out in the select), and every term keeps at least one allowed value. In
+                        the game's negotiation screen a blocked value is greyed out: <b class="hi">Not allowed for @VassalTermsView.TypeName(t) preset.</b>
                     </div>
                 </div>
 
@@ -228,6 +257,15 @@
                         <div>
                             <div class="colh">Subject gets</div>
                             <BonusList Bonuses="t.SubjectBonuses" Techs="Techs" ReadOnly="ReadOnly" OnEdit="e => EditBonuses(index, 0, overlord: false, e)" />
+                            <div class="swrow">
+                                <button class="sw sm @(t.FullDiplomaticWeight ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(t.FullDiplomaticWeight ? "true" : "false")"
+                                        aria-label="Keep full diplomatic weight" disabled="@ReadOnly"
+                                        @onclick="() => EditType(index, x => x with { FullDiplomaticWeight = !x.FullDiplomaticWeight }, now: true)"></button>
+                                <div>
+                                    <div>Keep full diplomatic weight</div>
+                                    <div class="small muted">Skips the −50% diplomatic weight the game gives most subjects (Satrapy and Doctrinal Proxy skip it too).</div>
+                                </div>
+                            </div>
                         </div>
                         <div>
                             <div class="colh">Overlord gets</div>
@@ -341,8 +379,16 @@
                                         }
                                     </div>
                                     <div class="sub">Subject gets</div>
+                                    @if ((step.Subject?.Count ?? 0) > 0)
+                                    {
+                                        @PerkNameInput(index, t, level, overlord: false, step.SubjectPerk)
+                                    }
                                     <BonusList Bonuses="step.Subject" Techs="Techs" Short="true" ReadOnly="ReadOnly" OnEdit="e => EditBonuses(index, level, overlord: false, e)" />
                                     <div class="sub">Overlord gets <span class="subn">(from each subject)</span></div>
+                                    @if ((step.Overlord?.Count ?? 0) > 0)
+                                    {
+                                        @PerkNameInput(index, t, level, overlord: true, step.OverlordPerk)
+                                    }
                                     <BonusList Bonuses="step.Overlord" Techs="Techs" Short="true" ReadOnly="ReadOnly" OnEdit="e => EditBonuses(index, level, overlord: true, e)" />
                                 </div>
                             }
@@ -1178,6 +1224,28 @@ else
         </label>;
     }
 
+    // A term value's chip in a custom type's default terms: the starting value highlighted, a blocked value struck through. A click blocks or
+    // allows it; a chip that can't change (the starting value, a term's last allowed value, or read-only) is only shown, its title saying why.
+    RenderFragment ValueChip(int index, string term, AgreementTermValueInfo value, ValueBlockState state)
+    {
+        var css = "v" + (state.Start ? " start" : "") + (state.Blocked ? " no" : "");
+        var key = value.Key;
+        if (ReadOnly || !state.CanToggle) return @<span class="@css" title="@(state.Reason ?? (state.Blocked ? "Blocked" : "Allowed"))">@value.Name</span>;
+        return @<button class="@css" aria-pressed="@(state.Blocked ? "true" : "false")" aria-label="@($"Block {value.Name}")"
+                        title="@(state.Blocked ? "Blocked: click to allow it" : "Allowed: click to block it")" @onclick="() => ToggleBlocked(index, term, key)">@value.Name</button>;
+    }
+
+    // The name of a level's perk for the subject's (or the overlord's) bonuses, with the generated name as the placeholder (blank keeps it).
+    RenderFragment PerkNameInput(int index, SubjectType type, int level, bool overlord, string name)
+    {
+        var generated = VassalTermsView.GeneratedPerkName(type, level, overlord);
+        return @<label class="pname" title="Blank keeps the generated name">
+            Perk name
+            <input class="in" value="@name" placeholder="@generated" aria-label="@($"{VassalTermsView.LevelName(level)}: {(overlord ? "overlord" : "subject")} perk name")"
+                   disabled="@ReadOnly" @oninput="e => SetPerkName(index, level, overlord, e)" />
+        </label>;
+    }
+
     // The URI of a subject icon when loaded; otherwise starts loading it and re-renders shortly after it arrives.
     string? IconUri(string name)
     {
@@ -1367,6 +1435,13 @@ else
         return EditType(index, t => VassalTermsView.SetTerm(t, term, value), now: true);
     }
 
+    // A value blocked or allowed (refused blocks change nothing: see VassalTermsView.BlockState).
+    Task ToggleBlocked(int index, string term, string value)
+    {
+        var catalog = Catalog;
+        return EditType(index, t => VassalTermsView.ToggleBlocked(t, catalog, term, value), now: true);
+    }
+
     Task SetRequirements(int index, ChangeEventArgs e)
     {
         var from = Text(e);
@@ -1514,6 +1589,13 @@ else
     {
         var ethic = Text(e);
         return EditType(index, t => VassalTermsView.EditLevels(t, l => liked ? l with { LikedEthic = ethic } : l with { DislikedEthic = ethic }), now: true);
+    }
+
+    // Saved as typed, like the other names (the build trims it; blank keeps the generated name).
+    Task SetPerkName(int index, int level, bool overlord, ChangeEventArgs e)
+    {
+        var name = Text(e);
+        return EditType(index, t => VassalTermsView.SetPerkName(t, level, overlord, name), now: false);
     }
 
     Task SetGroupName(int index, ChangeEventArgs e)

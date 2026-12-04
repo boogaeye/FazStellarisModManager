@@ -43,6 +43,16 @@ public sealed record LevelCell(int Level, GroupRange Range, bool Explicit, Group
 /// <summary>A visible discrete term a custom type sets, with the values it may use (not locked to a preset), in the game's order.</summary>
 public sealed record TermChoice(AgreementTermInfo Term, IReadOnlyList<AgreementTermValueInfo> Values);
 
+/// <summary>
+/// A term value's chip in a custom type's default terms: whether the type blocks it, whether it is the type's starting value of the term, and
+/// why a click can't change it (null when it can: allowing always can).
+/// </summary>
+public sealed record ValueBlockState(bool Blocked, bool Start, string? Reason)
+{
+    /// <summary>A click blocks or allows the value.</summary>
+    public bool CanToggle => Reason is null;
+}
+
 /// <summary>A choice of subject type for a list: its key, the label shown and whether it is a custom type.</summary>
 public sealed record TypeChoice(string Key, string Label, bool Custom);
 
@@ -73,6 +83,18 @@ public static class VassalTermsView
 
     /// <summary>The most resources the picker shows.</summary>
     public const int MaxResults = 40;
+
+    /// <summary>Why a term's starting value can't be blocked (see <see cref="BlockState"/>).</summary>
+    public const string StartCantBeBlocked = "The starting value can't be blocked.";
+
+    /// <summary>Why a term's last allowed value can't be blocked (see <see cref="BlockState"/>).</summary>
+    public const string LastCantBeBlocked = "A term keeps at least one allowed value.";
+
+    /// <summary>Why a value that isn't one of the term's values custom types can block can't be blocked (see <see cref="BlockState"/>).</summary>
+    public const string CantBeBlocked = "This value can't be blocked.";
+
+    /// <summary>The heading of the preview's lines a type adds to the game's term values (see <see cref="GeneratedText"/>).</summary>
+    public const string GameLinesHeading = "Lines added to the game's term values";
 
     const string Minus = "−";
     const string TypeFallbackSlug = "subject_type";
@@ -217,7 +239,9 @@ public static class VassalTermsView
     /// generated key, its icon (else <see cref="DefaultIcon"/>), texts, visible terms (unknown, hidden and locked values left out), AI weights
     /// and whether the AI proposes it, its requirements, and its contribution in force (its change's range, else the game's) for every group a
     /// new type is shown (custom groups only when they can be built), with the defaults it starts at kept within each range. Groups it may not
-    /// use (0 to 0) get no entry.
+    /// use (0 to 0) get no entry. It blocks the values it can block whose possible excludes the built-in type (see
+    /// <see cref="AgreementTermValueInfo.NotAllowedFor"/>; in the order of <see cref="TermChoices"/>), but the values the type starts at, and
+    /// keeps its full diplomatic weight when the game's diplomatic weight value (<see cref="VassalValidator.DiplomaticWeightValue"/>) excludes it.
     /// </summary>
     public static SubjectType NewType(VassalTermsSettings settings, VassalCatalog catalog, PresetInfo? source, VassalCheck? check = null)
     {
@@ -242,6 +266,12 @@ public static class VassalTermsView
             if (!row.Group.Known || (row.Group.Custom && !buildable.Contains(row.Group.Key)) || !row.Group.OfferedTo("") || IsNotAllowed(row.Shown)) continue;
             contribution.Add(row.Shown);
         }
+        // What the game keeps from the source: the values whose possible excludes it, but those it starts at, and its −50% diplomatic weight.
+        var starts = source.DiscreteTerms.Select(t => t.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var blocked = TermChoices(catalog).SelectMany(c => c.Values)
+            .Where(v => NotAllowedFor(v, source.Key) && !starts.Contains(v.Key))
+            .Select(v => v.Key)
+            .ToList();
         return new SubjectType(
             UniqueKey(TypeKeyFor(name), settings, catalog), name, source.Description, source.Flavor,
             source.Icon is { } icon && catalog.FindSprite(icon) is not null ? icon : DefaultIcon(catalog),
@@ -252,10 +282,18 @@ public static class VassalTermsView
             PlayersCanPick: true,
             AiProposes: source.AiProposes,
             OverlordWeight: source.OverlordWeight ?? DefaultWeight,
-            SubjectWeight: source.SubjectWeight ?? DefaultWeight);
+            SubjectWeight: source.SubjectWeight ?? DefaultWeight,
+            Blocked: blocked.Count == 0 ? null : blocked,
+            FullDiplomaticWeight: catalog.FindTermValue(VassalValidator.DiplomaticWeightValue) is { } weight && NotAllowedFor(weight, source.Key));
     }
 
-    /// <summary>A copy of a custom type named "Copy of …" with a unique generated key, copied from it, and everything else the same.</summary>
+    // The value's possible excludes the preset (any case).
+    static bool NotAllowedFor(AgreementTermValueInfo value, string preset) => value.NotAllowedFor.Any(p => SameKey(p, preset));
+
+    /// <summary>
+    /// A copy of a custom type named "Copy of …" with a unique generated key, copied from it, and everything else the same (its blocked values
+    /// and full diplomatic weight included).
+    /// </summary>
     public static SubjectType CopyType(VassalTermsSettings settings, VassalCatalog catalog, SubjectType source)
     {
         var name = CopyPrefix + (source.Name.Trim().Length > 0 ? source.Name : source.Key);
@@ -292,6 +330,43 @@ public static class VassalTermsView
             .Where(t => !t.Hidden && !t.IsResource)
             .Select(t => new TermChoice(t, t.Values.Where(v => VassalValidator.IsBlockable(catalog, v.Key)).ToList()))
             .ToList();
+
+    // ---- Blocked term values ----
+
+    /// <summary>
+    /// The chip of a value of <paramref name="term"/> for a custom type (any case): blocked or not, its starting value of the term or not, and
+    /// whether a click can change that. A blocked value can always be allowed. Blocking is refused for the starting value, for the term's last
+    /// value left allowed (of those it can block: see <see cref="VassalValidator.IsBlockable"/>), and for a value that isn't one of those.
+    /// </summary>
+    public static ValueBlockState BlockState(SubjectType type, VassalCatalog catalog, string term, string value)
+    {
+        var blocked = IsBlocked(type, value);
+        var start = TermValue(type, term) is { } current && SameKey(current, value);
+        if (blocked) return new ValueBlockState(true, start, null);
+        if (catalog.FindTermValue(value) is not { Term: { } own } || !SameKey(own, term) || !VassalValidator.IsBlockable(catalog, value))
+            return new ValueBlockState(false, start, CantBeBlocked);
+        if (start) return new ValueBlockState(false, true, StartCantBeBlocked);
+        var othersAllowed = catalog.FindTerm(term)!.Values.Any(v => !SameKey(v.Key, value) && VassalValidator.IsBlockable(catalog, v.Key) && !IsBlocked(type, v.Key));
+        return new ValueBlockState(false, false, othersAllowed ? null : LastCantBeBlocked);
+    }
+
+    /// <summary>
+    /// The custom type with a value of <paramref name="term"/> blocked (its catalog key added last) or, when it is blocked, allowed (taken out
+    /// in any case; none left gives null); the same type when blocking is refused (see <see cref="BlockState"/>).
+    /// </summary>
+    public static SubjectType ToggleBlocked(SubjectType type, VassalCatalog catalog, string term, string value)
+    {
+        var state = BlockState(type, catalog, term, value);
+        if (state.Blocked)
+            return type with { Blocked = type.Blocked!.Where(k => !SameKey(k, value)).ToList() is { Count: > 0 } left ? left : null };
+        return state.CanToggle ? type with { Blocked = [.. type.Blocked ?? [], catalog.FindTermValue(value)!.Key] } : type;
+    }
+
+    /// <summary>How many values a custom type blocks, each once (any case), counting only those it can block (see <see cref="VassalValidator.IsBlockable"/>).</summary>
+    public static int BlockedCount(SubjectType type, VassalCatalog catalog) =>
+        (type.Blocked ?? []).Where(k => VassalValidator.IsBlockable(catalog, k)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    static bool IsBlocked(SubjectType type, string value) => (type.Blocked ?? []).Any(k => SameKey(k, value));
 
     // ---- Contribution ranges ----
 
@@ -604,6 +679,17 @@ public static class VassalTermsView
         list[level - 1] = edit(list[level - 1]);
         return type with { Levels = levels with { Steps = list } };
     }
+
+    /// <summary>
+    /// The custom type with the name of a level's perk for the subject's (or the overlord's) bonuses set as typed (the build trims it; blank
+    /// gives the generated name); the same type when it hasn't that level.
+    /// </summary>
+    public static SubjectType SetPerkName(SubjectType type, int level, bool overlord, string name) =>
+        EditStep(type, level, s => overlord ? s with { OverlordPerk = name } : s with { SubjectPerk = name });
+
+    /// <summary>The name a level's perk gets while its name is blank (see <see cref="VassalValidator.PerkName"/>): its name input's placeholder.</summary>
+    public static string GeneratedPerkName(SubjectType type, int level, bool overlord) =>
+        VassalValidator.PerkName(SetPerkName(type, level, overlord, ""), level, overlord);
 
     /// <summary>
     /// A custom type's row of the per-level grid: level I's range in force (see <see cref="CustomRows"/>), then each further level's range as
@@ -1133,19 +1219,20 @@ public static class VassalTermsView
 
     /// <summary>
     /// The preview of a custom type: each part of its generated text it writes (see <see cref="AddonBuilder.VassalText(SubjectType, VassalCatalog, TechAddonCatalog)"/>),
-    /// under a comment with the file it goes into.
+    /// under a comment with the file it goes into, then the lines it adds to the game's term values under <see cref="GameLinesHeading"/>.
     /// </summary>
     public static string GeneratedText(VassalTypeText text)
     {
         var lf = ((char)10).ToString();
-        (string Path, string Text)[] parts =
+        (string Heading, string Text)[] parts =
         [
             (AddonBuilder.VassalPresetsPath, text.Preset),
             (AddonBuilder.VassalGroupsPath, text.Conditions + text.SpecialistValue),
             (AddonBuilder.VassalSpecialistsPath, text.Specialist),
             (AddonBuilder.VassalPerksPath, text.Perks),
+            (GameLinesHeading, text.GameLines),
         ];
-        return string.Join(lf, parts.Where(p => p.Text.Length > 0).Select(p => "# " + p.Path + lf + p.Text));
+        return string.Join(lf, parts.Where(p => p.Text.Length > 0).Select(p => "# " + p.Heading + lf + p.Text));
     }
 
     /// <summary>
