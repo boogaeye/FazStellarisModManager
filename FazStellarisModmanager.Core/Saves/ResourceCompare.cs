@@ -24,10 +24,10 @@ public static class ResourceCompare
                 if (!ResourceView.IsZero(amounts.Stockpile ?? 0) || !ResourceView.IsZero(amounts.Net))
                     keys.Add(key);
         return keys
-            .Select(catalog.Find)
-            .Where(d => !d.Hidden && (group is null || d.Group == group))
-            .OrderBy(d => d.Group).ThenBy(d => d.Order).ThenBy(d => d.Key, StringComparer.Ordinal)
-            .Select(d => d.Key)
+            .Select(k => (Key: k, Def: catalog.Find(k)))
+            .Where(x => !x.Def.Hidden && (group is null || x.Def.Group == group))
+            .OrderBy(x => x.Def.Group).ThenBy(x => x.Def.Order).ThenBy(x => x.Def.Key, StringComparer.Ordinal)
+            .Select(x => x.Key)
             .ToList();
     }
 

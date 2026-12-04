@@ -4,6 +4,10 @@
 @using ResourceGroup = FazStellarisModmanager.Core.Saves.ResourceGroup
 
 <div class="live-res">
+    @if (Catalogs.IsLoading)
+    {
+        <p class="live-note muted"><small>Loading resource names and icons…</small></p>
+    }
     @switch (state)
     {
         case ResourcePanel.NotShared:
@@ -147,7 +151,7 @@
                                 {
                                     <div class="tot"><span class="muted">Stockpile</span><b>@ResourceFormat.Exact(card.Stockpile ?? 0)</b></div>
                                 }
-                                <div class="tot"><span class="muted">Last month</span><b class="@Tone(card.Net)" title="@ResourceFormat.Exact(card.Net)">@ResourceFormat.Net(card.Net)</b></div>
+                                <div class="tot"><span class="muted">Last month</span><b class="@Tone(card.Net)" >@ResourceFormat.ExactNet(card.Net)</b></div>
                                 @if (breakdown is not null)
                                 {
                                     @Lines("Income", breakdown.IncomeTotal, breakdown.Income, 1, allIncome, () => allIncome = true)
@@ -233,7 +237,9 @@
                 sortKey = columns.FirstOrDefault();
                 worstFirst = false;
             }
-            sorted = sortKey is null ? rows : ResourceCompare.Sort(rows, sortKey, income, worstFirst);
+            sorted = sortKey is null
+                ? rows.Where(r => r.Board.Known).Concat(rows.Where(r => !r.Board.Known)).ToList()
+                : ResourceCompare.Sort(rows, sortKey, income, worstFirst);
             ranks = ResourceCompare.Ranks(rows, columns, income);
         }
     }
@@ -294,10 +300,10 @@
     /// <summary>One side of the breakdown: the total, the biggest lines and "+ N more". <paramref name="sign"/> -1 shows expenses as negatives.</summary>
     RenderFragment Lines(string title, double total, IReadOnlyList<BreakdownLine> lines, int sign, bool all, Action expand) =>
         @<text>
-            <div class="hd"><span>@title</span><span class="@Tone(sign * total)" title="@ResourceFormat.Exact(sign * total)">@ResourceFormat.Net(sign * total)</span></div>
+            <div class="hd"><span>@title</span><span class="@Tone(sign * total)">@ResourceFormat.NetWhole(sign * total)</span></div>
             @foreach (var l in all ? lines : lines.Take(TopLines))
             {
-                <div class="ln"><span title="@l.Name">@l.Name</span><span class="@Tone(sign * l.Amount)" title="@ResourceFormat.Exact(sign * l.Amount)">@ResourceFormat.Net(sign * l.Amount)</span></div>
+                <div class="ln"><span title="@l.Name">@l.Name</span><span class="@Tone(sign * l.Amount)">@ResourceFormat.ExactNet(sign * l.Amount)</span></div>
             }
             @if (!all && lines.Count > TopLines)
             {

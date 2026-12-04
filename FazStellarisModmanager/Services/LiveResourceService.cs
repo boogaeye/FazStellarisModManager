@@ -23,6 +23,9 @@ public sealed class LiveResourceService(ModManagerService manager)
 
     public ResourceCatalog Current => _current;
 
+    /// <summary>True while a load runs.</summary>
+    public bool IsLoading { get { lock (_gate) return _running; } }
+
     public event Action? Changed;
 
     /// <summary>
@@ -41,7 +44,6 @@ public sealed class LiveResourceService(ModManagerService manager)
 
     void Refresh()
     {
-        var changed = false;
         try
         {
             if (manager.Library.Count == 0) manager.RefreshLibrary();
@@ -51,7 +53,6 @@ public sealed class LiveResourceService(ModManagerService manager)
             {
                 _key = key; // set up front, so a failed load is not retried until the paths change
                 _current = Load(paths);
-                changed = true;
             }
         }
         catch (Exception) { /* keep the previous catalog */ }
@@ -60,7 +61,8 @@ public sealed class LiveResourceService(ModManagerService manager)
             lock (_gate) _running = false;
         }
         // Outside the try: a throwing subscriber is not a failed load.
-        if (changed) Changed?.Invoke();
+        // Also when nothing changed, so a view showing the loading line drops it.
+        Changed?.Invoke();
     }
 
     ResourceCatalog Load(List<(string Name, string Path, bool IsBase)> paths)

@@ -127,6 +127,28 @@ public class ResourceViewTests
     }
 
     [Fact]
+    public void Units_are_promoted_when_the_rounded_figure_reaches_the_next_one()
+    {
+        Assert.Equal("1.0M", ResourceFormat.Compact(999_960));
+        Assert.Equal("+1.0M", ResourceFormat.Net(999_960));
+        Assert.Equal("10.0K", ResourceFormat.Compact(9_999.6));
+        Assert.Equal("+10.0K", ResourceFormat.Net(9_999.6));
+        Assert.Equal("1.0B", ResourceFormat.Compact(999_960_000));
+        Assert.Equal("0", ResourceFormat.Compact(-0.3));
+    }
+
+    [Fact]
+    public void ExactNet_and_NetWhole_show_full_figures()
+    {
+        Assert.Equal("+47,757.3", ResourceFormat.ExactNet(47757.3));
+        Assert.Equal("−12,908.2", ResourceFormat.ExactNet(-12908.2));
+        Assert.Equal("±0", ResourceFormat.ExactNet(0.04));
+        Assert.Equal("+56,066", ResourceFormat.NetWhole(56066.2));
+        Assert.Equal("−16,904", ResourceFormat.NetWhole(-16904));
+        Assert.Equal("±0", ResourceFormat.NetWhole(0));
+    }
+
+    [Fact]
     public void Exact_shows_one_decimal()
     {
         Assert.Equal("166,030.8", ResourceFormat.Exact(166030.7604));

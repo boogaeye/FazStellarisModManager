@@ -36,6 +36,7 @@ public class ResourceCatalogTests
 
         var c = ResourceCatalog.Load(fx.Sources, new IconCache(tmp.Path), fx.Warnings);
 
+        Assert.Equal(ResourceGroup.Research, ResourceCatalog.Empty.Find("physics_research").Group);
         Assert.Equal(ResourceGroup.Economy, c.Find("energy").Group);
         Assert.Null(c.Find("energy").ModName);
         Assert.Equal(ResourceGroup.Economy, c.Find("trade").Group);

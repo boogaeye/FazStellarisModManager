@@ -78,7 +78,7 @@ public sealed class ResourceCatalog
     }
 
     public ResourceDef Find(string key) =>
-        _byKey.TryGetValue(key, out var d) ? d : new ResourceDef(key, Pretty(key), ResourceGroup.Mods, null, null, false, int.MaxValue);
+        _byKey.TryGetValue(key, out var d) ? d : new ResourceDef(key, Pretty(key), IsResearch(key) ? ResourceGroup.Research : ResourceGroup.Mods, null, null, false, int.MaxValue);
 
     public string CategoryName(string category) =>
         _categoryNames.TryGetValue(category, out var n) ? n

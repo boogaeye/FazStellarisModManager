@@ -89,6 +89,26 @@ public class ResourceCompareTests
     }
 
     [Fact]
+    public void Income_mode_sorts_and_ranks_by_net()
+    {
+        var rows = ResourceCompare.Rows(Four(), 0, false);
+        Assert.Equal([2, 1, 0, 3], ResourceCompare.Sort(rows, "energy", income: true, worstFirst: false).Select(r => r.Board.Id));
+        var ranks = ResourceCompare.Ranks(rows, ["energy"], income: true);
+        Assert.Equal(3, ranks[0]["energy"]);
+        Assert.Equal(2, ranks[1]["energy"]);
+        Assert.Equal(1, ranks[2]["energy"]);
+    }
+
+    [Fact]
+    public void Columns_return_the_rows_own_key_casing()
+    {
+        var rows = ResourceCompare.Rows(S(C(0, 1, [], new() { ["Energy"] = A(5) })), 0, false);
+        var cols = ResourceCompare.Columns(rows, null, Cat());
+        Assert.Equal(["Energy"], cols);
+        Assert.Equal(5, ResourceCompare.Value(rows[0], cols[0], false));
+    }
+
+    [Fact]
     public void Viewer_alone_ranks_first()
     {
         var rows = ResourceCompare.Rows(S(C(0, 1, [], new() { ["energy"] = A(5) }), C(2, 2, [], new() { ["energy"] = A(50) })), 0, playersOnly: true);

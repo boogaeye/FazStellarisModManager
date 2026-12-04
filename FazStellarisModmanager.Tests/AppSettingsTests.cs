@@ -50,6 +50,8 @@ public class AppSettingsTests
         Assert.Null(s.HostPort);
         Assert.False(s.StreamLiveGame);
         Assert.True(s.StreamTechnology);
+        Assert.True(s.StreamResources);
+        Assert.False(s.StreamResourcesEveryone);
     }
 
     [Fact]
