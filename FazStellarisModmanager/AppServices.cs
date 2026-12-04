@@ -50,6 +50,7 @@ public static class AppServices
         });
         services.AddSingleton(sp => new AddonService(sp.GetRequiredService<ModManagerService>()));
         services.AddSingleton(sp => new DiploEnricher(sp.GetRequiredService<ModManagerService>()));
+        services.AddSingleton(sp => new LiveResourceService(sp.GetRequiredService<ModManagerService>()));
         services.AddSingleton(sp =>
         {
             var manager = sp.GetRequiredService<ModManagerService>();
