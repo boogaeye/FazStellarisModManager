@@ -292,14 +292,8 @@ public static class VassalTermsView
 
     // ---- Contribution ranges ----
 
-    /// <summary>A fraction on the game's contribution steps: the nearest multiple of 5% between -75% and 75% (never -0).</summary>
-    public static double Snap(double fraction)
-    {
-        if (!double.IsFinite(fraction)) return 0;
-        var clamped = Math.Clamp(fraction, VassalCatalog.MinContribution, VassalCatalog.MaxContribution);
-        var snapped = Math.Round(Math.Round(clamped / VassalCatalog.ContributionStep) * VassalCatalog.ContributionStep, 2);
-        return snapped == 0 ? 0 : snapped;
-    }
+    /// <summary>A fraction on the game's contribution steps: the nearest multiple of 5% between -75% and 75% (never -0; see <see cref="SubjectRanges.Snap"/>).</summary>
+    public static double Snap(double fraction) => SubjectRanges.Snap(fraction);
 
     /// <summary>A whole percentage as a fraction on the game's steps (see <see cref="Snap"/>).</summary>
     public static double FromPercent(double percent) => Snap(percent / 100);
@@ -428,27 +422,11 @@ public static class VassalTermsView
             .ToList();
     }
 
-    /// <summary>
-    /// A built-in type's range in one of the game's groups at a specialist level (1 to 3; level I below), as the game gives it, on the steps
-    /// and ordered, with the contribution the type starts at: its preset's value for the group (else 0), on the steps and within level I's range.
-    /// The editor shows it as the game's (see <see cref="BuiltInRows"/> and <see cref="BuiltInLevelCells"/>).
-    /// </summary>
-    public static GroupRange GameRange(PresetInfo preset, ResourceGroupInfo group, int level = 1)
-    {
-        var first = group.RangeFor(preset.Key);
-        var start = Range(group.Key, first.Min, first.Max, StartValue(preset, group.Key)).Default;
-        var at = level <= 1 ? first : group.RangeFor(preset.Key, level);
-        return Range(group.Key, at.Min, at.Max) with { Default = start };
-    }
-
-    // The contribution a preset starts at in a group, as written (0 when it has none).
-    static double StartValue(PresetInfo preset, string group) => preset.ResourceTerms.LastOrDefault(t => SameKey(t.Group, group))?.Value ?? 0;
-
-    // A built-in type's range in a group in the game (see GameRange), and whether it depends on more; a custom group's base.
+    // A built-in type's range in a group in the game (see SubjectRanges.GameRange), and whether it depends on more; a custom group's base.
     static (GroupRange Range, bool Tiered) GameRangeOf(PresetInfo preset, VassalGroupRef g, VassalCatalog catalog)
     {
-        if (g.Custom || catalog.FindGroup(g.Key) is not { } info) return (Range(g.Key, g.BaseMin, g.BaseMax, StartValue(preset, g.Key)), false);
-        return (GameRange(preset, info), info.RangeFor(preset.Key).Tiered);
+        if (g.Custom || catalog.FindGroup(g.Key) is not { } info) return (Range(g.Key, g.BaseMin, g.BaseMax, SubjectRanges.StartTerm(preset, g.Key)), false);
+        return (SubjectRanges.GameRange(preset, info), info.RangeFor(preset.Key).Tiered);
     }
 
     /// <summary>
@@ -699,15 +677,17 @@ public static class VassalTermsView
         return cells;
     }
 
-    // The game's range of a group at a specialist level (see GameRange), with level I's starting value as the row has it; a custom group's base.
+    // The game's range of a group at a specialist level (see SubjectRanges.GameRange), with level I's starting value as the row has it; a custom
+    // group's base.
     static GroupRange GameAt(ContributionRow row, ResourceGroupInfo? info, PresetInfo preset, int level) =>
-        (info is null ? Range(row.Group.Key, row.Group.BaseMin, row.Group.BaseMax) : GameRange(preset, info, level)) with { Default = row.Shown.Default };
+        (info is null ? Range(row.Group.Key, row.Group.BaseMin, row.Group.BaseMax) : SubjectRanges.GameRange(preset, info, level)) with { Default = row.Shown.Default };
 
     /// <summary>
     /// A built-in type's range for a group at a level edited, starting from the one shown (see <see cref="BuiltInLevelCells"/>). For a specialist
-    /// with levels, its change then holds level I (with the starting value) and every further level of every group the grid shows, so each level
-    /// is what the grid shows whatever the game's lines; a change equal to the game's everywhere goes. Other presets: level I as in
-    /// <see cref="EditTypeRange"/>.
+    /// with levels, its change then holds level I (with the starting value) and every further level of every game group the grid shows, so each
+    /// level is what the grid shows whatever the game's lines; a custom group is held so once edited (it has no lines per level of the game's to
+    /// override). A change equal to the game's everywhere goes. Other presets: level I as in <see cref="EditTypeRange"/>. Groups the grid can't
+    /// edit (unknown ones) stay as they are.
     /// </summary>
     public static AddonSettings EditTypeLevelRange(AddonSettings settings, VassalCatalog catalog, string preset, string group, int level,
         Func<GroupRange, GroupRange> edit)
@@ -718,12 +698,13 @@ public static class VassalTermsView
         if (level < 1 || level > count) return settings;
         var grid = SpecialistGrid(info, Vassal(settings), catalog);
         if (!grid.Any(x => SameKey(x.Row.Group.Key, group))) return settings;
-        return StoreSpecialist(settings, info, count, grid, (g, cell) => SameKey(g, group) && cell.Level == level ? edit(cell.Range) : cell.Range);
+        return StoreSpecialist(settings, info, count, grid, group, cell => cell.Level == level ? edit(cell.Range) : cell.Range);
     }
 
     /// <summary>
-    /// A built-in type back to the game's ranges for a group: for a specialist with levels, at every level (see <see cref="EditTypeLevelRange"/>),
-    /// else at level I (see <see cref="ResetTypeRange"/>).
+    /// A built-in type back to the game's ranges for a group: for a specialist with levels, at every level (see <see cref="EditTypeLevelRange"/>;
+    /// a custom group's ranges go, so it follows its own again), else at level I (see <see cref="ResetTypeRange"/>). A group the grid can't edit
+    /// (an unknown one) is taken out of the change, at every level; the change goes with its last range.
     /// </summary>
     public static AddonSettings ResetTypeLevels(AddonSettings settings, VassalCatalog catalog, string preset, string group)
     {
@@ -732,8 +713,21 @@ public static class VassalTermsView
         if (info is null || count < 2) return ResetTypeRange(settings, preset, group);
         if (TypeEditOf(Vassal(settings), preset) is null) return settings;
         var grid = SpecialistGrid(info, Vassal(settings), catalog);
-        return StoreSpecialist(settings, info, count, grid, (g, cell) => SameKey(g, group) ? cell.Game ?? cell.Range : cell.Range);
+        return grid.Any(x => SameKey(x.Row.Group.Key, group))
+            ? StoreSpecialist(settings, info, count, grid, group, edit: null)
+            : RemoveTypeEntries(settings, preset, group);
     }
+
+    // A built-in type's change without its ranges for a group, its levels' included; the change goes with its last range.
+    static AddonSettings RemoveTypeEntries(AddonSettings settings, string preset, string group) =>
+        EditVassal(settings, v =>
+        {
+            var edits = (v.BaseTypeEdits ?? [])
+                .Select(e => SameKey(e.Type, preset) ? EditEditEntries(e, entries => RemoveEntry(entries, group)) : e)
+                .Where(e => !SameKey(e.Type, preset) || e.Contribution.Count > 0 || HasLevelRanges(e))
+                .ToList();
+            return v with { BaseTypeEdits = edits.Count == 0 ? null : edits };
+        });
 
     // The rows of a built-in specialist's grid that can be edited: known groups the type sees or has a range for, with their cells.
     static List<(ContributionRow Row, IReadOnlyList<LevelCell> Cells)> SpecialistGrid(PresetInfo preset, VassalTermsSettings settings, VassalCatalog catalog) =>
@@ -742,18 +736,24 @@ public static class VassalTermsView
             .Select(r => (r, BuiltInLevelCells(preset, r, settings, catalog)))
             .ToList();
 
-    // A built-in specialist's change holding every cell of the grid (each as range gives it), plus the level I entries of groups the grid lacks;
-    // it goes when every cell is the game's.
+    // A built-in specialist's change holding every cell of the grid as shown, but the group's as edit gives them (edit null: back to the game's).
+    // A custom group is held only once it has a range (or is the group edited), and a reset one is left out. The ranges of groups the grid
+    // lacks are kept. The change goes when every cell held is the game's and nothing else is kept.
     static AddonSettings StoreSpecialist(AddonSettings settings, PresetInfo preset, int count, IReadOnlyList<(ContributionRow Row, IReadOnlyList<LevelCell> Cells)> grid,
-        Func<string, LevelCell, GroupRange> range)
+        string group, Func<LevelCell, GroupRange>? edit)
     {
+        var old = TypeEditOf(Vassal(settings), preset.Key);
         var first = new List<GroupRange>();
         var levels = Enumerable.Range(2, count - 1).Select(n => (Level: n, Ranges: new List<GroupRange>())).ToList();
         var same = true;
         foreach (var (row, cells) in grid)
+        {
+            var key = row.Group.Key;
+            var target = SameKey(key, group);
+            if (row.Group.Custom && (target ? edit is null : !HasEntry(old, key))) continue;
             foreach (var cell in cells)
             {
-                var r = range(row.Group.Key, cell) with { Group = row.Group.Key };
+                var r = (!target ? cell.Range : edit is null ? cell.Game ?? cell.Range : edit(cell)) with { Group = key };
                 if (cell.Level == 1)
                 {
                     first.Add(r);
@@ -765,11 +765,19 @@ public static class VassalTermsView
                     same &= cell.Game is { } game && SameSpan(r, game);
                 }
             }
-        var old = TypeEditOf(Vassal(settings), preset.Key);
-        var others = (old?.Contribution ?? []).Where(e => !grid.Any(x => SameKey(x.Row.Group.Key, e.Group))).ToList();
+        }
+        bool InGrid(string key) => grid.Any(x => SameKey(x.Row.Group.Key, key));
+        var others = (old?.Contribution ?? []).Where(e => !InGrid(e.Group)).ToList();
         first.AddRange(others);
         same &= others.Count == 0;
-        var changed = same ? null : new TypeEdit(preset.Key, first, levels.Select(l => new LevelRanges(l.Level, l.Ranges)).ToList());
+        foreach (var (level, ranges) in levels)
+        {
+            var kept = (old?.Levels?.FirstOrDefault(l => l.Level == level)?.Contribution ?? []).Where(e => !InGrid(e.Group)).ToList();
+            ranges.AddRange(kept);
+            same &= kept.Count == 0;
+        }
+        var held = levels.Where(l => l.Ranges.Count > 0).Select(l => new LevelRanges(l.Level, l.Ranges)).ToList();
+        var changed = same ? null : new TypeEdit(preset.Key, first, held.Count > 0 ? held : null);
         return EditVassal(settings, v =>
         {
             var edits = (v.BaseTypeEdits ?? []).ToList();
@@ -950,6 +958,10 @@ public static class VassalTermsView
         var edited = steps.Select(s => edit(s.Contribution) is var c && SameEntries(c, s.Contribution) ? s : s with { Contribution = c is { Count: > 0 } ? c : null }).ToList();
         return edited.SequenceEqual(steps, ReferenceEqualityComparer.Instance) ? type : type with { Levels = type.Levels with { Steps = edited } };
     }
+
+    // A built-in type's change has a range for the group, at level I or a later level.
+    static bool HasEntry(TypeEdit? edit, string group) =>
+        Entry(edit?.Contribution, group) is not null || (edit?.Levels ?? []).Any(l => Entry(l.Contribution, group) is not null);
 
     // A built-in type's change's ranges, its levels' included, edited; levels left without ranges go.
     static TypeEdit EditEditEntries(TypeEdit edit, Func<IReadOnlyList<GroupRange>?, IReadOnlyList<GroupRange>?> change)

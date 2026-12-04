@@ -454,6 +454,16 @@ public class VassalLevelsValidatorTests
             Warnings(otherRange));
     }
 
+    [Fact]
+    public void The_starting_value_is_checked_against_the_games_range_whichever_end_it_writes_first()
+    {
+        // The game writes level III of "tiers" for Bulwark as -30% to -60%: -40% is within it, but not within level II's -45%.
+        const string tiers = "resource_subsidies_tiers";
+        var edit = new TypeEdit("preset_bulwark", [new GroupRange(tiers, -0.5, -0.1, -0.4)], [new LevelRanges(2, [new GroupRange(Basic, -0.3, 0.6)])]);
+
+        Assert.Equal(["At level 2 the starting value -40% is outside the allowed range."], Of(edit).Where(i => i.Message.StartsWith("At level")).Select(i => i.Message));
+    }
+
     // ---- Warnings
 
     [Fact]

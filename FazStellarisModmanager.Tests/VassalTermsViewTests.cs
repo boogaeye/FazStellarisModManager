@@ -834,6 +834,61 @@ public class VassalTermsViewTests
     }
 
     [Fact]
+    public void An_unknown_group_on_a_built_in_specialist_can_only_be_taken_out_at_every_level()
+    {
+        const string gone = "resource_subsidies_faz_gone";
+        var s = With(new VassalTermsSettings(BaseTypeEdits:
+            [new TypeEdit("preset_bulwark", [new GroupRange(gone, -0.3, 0.3)], [new LevelRanges(2, [new GroupRange(gone, 0, 0.3)])])]));
+        Assert.False(BulwarkRow(s.VassalTerms!, gone).Group.Known);
+
+        // Its range can't be edited, only taken out, from every level; nothing else left drops the change.
+        Assert.Same(s, VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", gone, 1, r => VassalTermsView.WithMax(r, 0.5)));
+        Assert.Null(VassalTermsView.ResetTypeLevels(s, Specialists, "preset_bulwark", gone).VassalTerms!.BaseTypeEdits);
+
+        // With other ranges the change stays as it is without the group (an old change without levels keeps having none).
+        var other = With(new VassalTermsSettings(BaseTypeEdits:
+        [
+            new TypeEdit("preset_bulwark", [new GroupRange(gone, -0.3, 0.3), new GroupRange(Basic, -0.5, 0.5)],
+                [new LevelRanges(2, [new GroupRange(gone, 0, 0.3)]), new LevelRanges(3, [new GroupRange(gone, 0, 0.3), new GroupRange(Basic, 0, 0.5)])]),
+        ]));
+        var edit = Assert.Single(VassalTermsView.ResetTypeLevels(other, Specialists, "preset_bulwark", gone).VassalTerms!.BaseTypeEdits!);
+        Assert.Equal([Basic], edit.Contribution.Select(r => r.Group));
+        var level = Assert.Single(edit.Levels!);
+        Assert.Equal((3, Basic), (level.Level, Assert.Single(level.Contribution).Group));
+        var old = With(new VassalTermsSettings(BaseTypeEdits: [new TypeEdit("preset_bulwark", [new GroupRange(gone, -0.3, 0.3), new GroupRange(Basic, -0.5, 0.5)])]));
+        edit = Assert.Single(VassalTermsView.ResetTypeLevels(old, Specialists, "preset_bulwark", gone).VassalTerms!.BaseTypeEdits!);
+        Assert.Equal([Basic], edit.Contribution.Select(r => r.Group));
+        Assert.Null(edit.Levels);
+    }
+
+    [Fact]
+    public void A_built_in_specialists_change_stores_a_custom_group_only_once_it_is_edited_and_a_reset_lets_it_follow_its_own_range_again()
+    {
+        var s = With(new VassalTermsSettings(Groups: [RareGroup()]));
+
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", Basic, 2, r => VassalTermsView.WithMax(r, 0.5));
+        var edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
+        Assert.Contains(Advanced, edit.Contribution.Select(r => r.Group)); // the game's groups are all stored
+        Assert.Null(VassalTermsView.Entry(edit.Contribution, Rare));
+        Assert.All(edit.Levels!, l => Assert.Null(VassalTermsView.Entry(l.Contribution, Rare)));
+
+        // Edited, it is stored at every level like the game's groups, and later edits keep it.
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", Rare, 2, r => VassalTermsView.WithMax(r, 0.1));
+        s = VassalTermsView.EditTypeLevelRange(s, Specialists, "preset_bulwark", Basic, 3, r => VassalTermsView.WithMax(r, 0.5));
+        edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
+        AssertRange(VassalTermsView.Entry(edit.Contribution, Rare)!, Rare, 0, 0.25, 0);
+        AssertRange(VassalTermsView.Entry(edit.Levels![0].Contribution, Rare)!, Rare, 0, 0.1, 0);
+        AssertRange(VassalTermsView.Entry(edit.Levels[1].Contribution, Rare)!, Rare, 0, 0.25, 0);
+
+        // Reset, it has no entries again; the change stays for Basic.
+        s = VassalTermsView.ResetTypeLevels(s, Specialists, "preset_bulwark", Rare);
+        edit = Assert.Single(s.VassalTerms!.BaseTypeEdits!);
+        Assert.Null(VassalTermsView.Entry(edit.Contribution, Rare));
+        Assert.All(edit.Levels!, l => Assert.Null(VassalTermsView.Entry(l.Contribution, Rare)));
+        AssertRange(VassalTermsView.Entry(edit.Levels[0].Contribution, Basic)!, Basic, -0.75, 0.5, 0);
+    }
+
+    [Fact]
     public void Types_without_specialist_levels_edit_level_I_as_before()
     {
         var s = With(new VassalTermsSettings());

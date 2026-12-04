@@ -35,7 +35,7 @@
                 }
                 @if (!ReadOnly)
                 {
-                    <button class="x" title="Remove this bonus" @onclick="() => Edit(l => VassalTermsView.RemoveBonus(l, index), now: true)">✕</button>
+                    <button class="x" title="Remove this bonus" @onclick="() => Remove(index)">✕</button>
                 }
                 else
                 {
@@ -130,6 +130,13 @@
     {
         ClosePicker();
         return Edit(l => VassalTermsView.SetBonus(l, index, b => b with { Modifier = modifier }), now: true);
+    }
+
+    // An open search would otherwise move to the bonus after the one removed.
+    Task Remove(int index)
+    {
+        ClosePicker();
+        return Edit(l => VassalTermsView.RemoveBonus(l, index), now: true);
     }
 
     Task SetOnce(int index, bool once) => Edit(l => VassalTermsView.SetBonus(l, index, b => b with { Once = once }), now: true);

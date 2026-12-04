@@ -937,37 +937,7 @@ else
         var changed = builtInType && row.Entry is not null;
         var minOnTop = shown.Min >= shown.Max && shown.Min > 0;
         return @<div class="crow @(allowed && !unseen ? "" : "off") @(bad ? "bad" : "")">
-            <div class="cg">
-                @if (!builtInType)
-                {
-                    <button class="sw sm @(allowed ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(allowed ? "true" : "false")"
-                            aria-label="@($"{g.Name} allowed")" title="@(allowed ? "Allowed: click to not allow it" : "Not allowed: click to allow it")"
-                            disabled="@(ReadOnly || unseen)" @onclick="() => SetAllowed(custom, g, !allowed)"></button>
-                }
-                <div class="cgt">
-                    <div class="gn">
-                        @g.Name
-                        @if (g.Custom && g.Known)
-                        {
-                            <span class="tag t-custom">new group</span>
-                        }
-                    </div>
-                    <div class="gi">
-                        @foreach (var r in g.Resources)
-                        {
-                            <span title="@ResName(r)">@ResImg(r)</span>
-                        }
-                    </div>
-                    @if (!g.Known)
-                    {
-                        <div class="muted small">unknown group</div>
-                    }
-                    else if (!row.Offered)
-                    {
-                        <div class="muted small">only for @VassalTermsView.OnlyForText(g, VassalTermsView.Vassal(Settings), Catalog)</div>
-                    }
-                </div>
-            </div>
+            @GroupColumn(row, custom, builtInType, levels: false)
             <div class="vbar">
                 <span class="trk"></span>
                 <span class="zero"></span>
@@ -1041,66 +1011,86 @@ else
     RenderFragment LevelRowView(ContributionRow row, IReadOnlyList<LevelCell> cells, IReadOnlyList<VassalIssue> issues, int custom, string? preset, int count)
     {
         var g = row.Group;
-        var allowed = row.Allowed;
         var unseen = !row.Offered && row.Entry is null;
         var builtInType = preset is not null;
-        var shown = !unseen && (builtInType || allowed);
-        var editable = !ReadOnly && shown;
+        var shown = !unseen && (builtInType || row.Allowed);
+        var editable = !ReadOnly && shown && g.Known; // an unknown group can only be taken out
         var bad = issues.Any(i => i.Level == TechIssueLevel.Error && Same(i.Group, g.Key));
         var first = cells[0].Range;
         var startChanged = builtInType && row.Game is { } game && Math.Abs(game.Default - first.Default) > 1e-9;
-        var reset = !ReadOnly && builtInType && cells.Any(c => c.Explicit);
+        var reset = !ReadOnly && builtInType && (startChanged || cells.Any(c => c.Changed) || !g.Known);
         return @<div class="crow3 @(shown ? "" : "off") @(bad ? "bad" : "")" style="@LevelColumns(count)">
-            <div class="cg">
-                @if (!builtInType)
-                {
-                    <button class="sw sm @(allowed ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(allowed ? "true" : "false")"
-                            aria-label="@($"{g.Name} allowed")" title="@(allowed ? "Allowed: click to not allow it at any level" : "Not allowed: click to allow it")"
-                            disabled="@(ReadOnly || unseen)" @onclick="() => SetAllowed(custom, g, !allowed)"></button>
-                }
-                <div class="cgt">
-                    <div class="gn">
-                        @g.Name
-                        @if (g.Custom && g.Known)
-                        {
-                            <span class="tag t-custom">new group</span>
-                        }
-                    </div>
-                    <div class="gi">
-                        @foreach (var r in g.Resources)
-                        {
-                            <span title="@ResName(r)">@ResImg(r)</span>
-                        }
-                    </div>
-                    @if (!g.Known)
-                    {
-                        <div class="muted small">unknown group</div>
-                    }
-                    else if (!row.Offered)
-                    {
-                        <div class="muted small">only for @VassalTermsView.OnlyForText(g, VassalTermsView.Vassal(Settings), Catalog)</div>
-                    }
-                    @if (shown)
-                    {
-                        <span class="drow" title="@(row.Game is { } reference ? $"The game starts at {VassalTermsView.Percent(reference.Default)}" : null)">
-                            start
-                            <input class="num @(startChanged ? "chg" : "")" type="number" min="@VassalTermsView.ToPercent(first.Min)" max="@VassalTermsView.ToPercent(first.Max)" step="5"
-                                   value="@VassalTermsView.ToPercent(first.Default)" aria-label="@($"{g.Name} starting value in percent")" disabled="@(!editable)"
-                                   @oninput="e => SetDefault(custom, preset, g, first, e, now: false)" @onchange="e => SetDefault(custom, preset, g, first, e, now: true)" />
-                            %
-                            @if (reset)
-                            {
-                                <button class="reset" title="Back to the game's ranges at every level" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
-                            }
-                        </span>
-                    }
-                </div>
-            </div>
+            @GroupColumn(row, custom, builtInType, levels: true, LevelStart(row, first, custom, preset, shown, editable, startChanged, reset))
             @foreach (var cell in cells)
             {
                 @LevelCellView(g, cell, custom, preset, shown, editable, unseen)
             }
         </div>;
+    }
+
+    // A contribution row's group column: for a custom type the allowed switch (levels: at every level), then the group's name, resources and
+    // notes, then what follows (the grid's starting value).
+    RenderFragment GroupColumn(ContributionRow row, int custom, bool builtInType, bool levels, RenderFragment? more = null)
+    {
+        var g = row.Group;
+        var allowed = row.Allowed;
+        var unseen = !row.Offered && row.Entry is null;
+        return @<div class="cg">
+            @if (!builtInType)
+            {
+                <button class="sw sm @(allowed ? "on" : "") @(ReadOnly ? "ro" : "")" role="switch" aria-checked="@(allowed ? "true" : "false")"
+                        aria-label="@($"{g.Name} allowed")" title="@(allowed ? levels ? "Allowed: click to not allow it at any level" : "Allowed: click to not allow it" : "Not allowed: click to allow it")"
+                        disabled="@(ReadOnly || unseen)" @onclick="() => SetAllowed(custom, g, !allowed)"></button>
+            }
+            <div class="cgt">
+                <div class="gn">
+                    @g.Name
+                    @if (g.Custom && g.Known)
+                    {
+                        <span class="tag t-custom">new group</span>
+                    }
+                </div>
+                <div class="gi">
+                    @foreach (var r in g.Resources)
+                    {
+                        <span title="@ResName(r)">@ResImg(r)</span>
+                    }
+                </div>
+                @if (!g.Known)
+                {
+                    <div class="muted small">unknown group</div>
+                }
+                else if (!row.Offered)
+                {
+                    <div class="muted small">only for @VassalTermsView.OnlyForText(g, VassalTermsView.Vassal(Settings), Catalog)</div>
+                }
+                @more
+            </div>
+        </div>;
+    }
+
+    // A grid row's starting value (level I's), and for a built-in specialist with a change for the group the reset to the game's at every level.
+    RenderFragment LevelStart(ContributionRow row, GroupRange first, int custom, string? preset, bool shown, bool editable, bool changed, bool reset)
+    {
+        var g = row.Group;
+        if (!shown)
+        {
+            if (!reset) return _ => { };
+            return @<span class="drow">
+                <button class="reset" title="Back to the game's ranges at every level" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
+            </span>;
+        }
+        return @<span class="drow" title="@(row.Game is { } reference ? $"The game starts at {VassalTermsView.Percent(reference.Default)}" : null)">
+            start
+            <input class="num @(changed ? "chg" : "")" type="number" min="@VassalTermsView.ToPercent(first.Min)" max="@VassalTermsView.ToPercent(first.Max)" step="5"
+                   value="@VassalTermsView.ToPercent(first.Default)" aria-label="@($"{g.Name} starting value in percent")" disabled="@(!editable)"
+                   @oninput="e => SetDefault(custom, preset, g, first, e, now: false)" @onchange="e => SetDefault(custom, preset, g, first, e, now: true)" />
+            %
+            @if (reset)
+            {
+                <button class="reset" title="@(g.Known ? "Back to the game's ranges at every level" : "Take it out of the change, at every level")" @onclick="() => ResetRow(preset!, g.Key)">↺</button>
+            }
+        </span>;
     }
 
     // One level's range of a group: a dual slider (the starting value's mark on level I), the numbers, and for a custom type's later level

@@ -34,6 +34,36 @@ public static class SubjectRanges
         return new GroupRange(game.Key, range.Min, range.Max, start?.Default ?? 0);
     }
 
+    /// <summary>
+    /// The range of the game's <paramref name="game"/> group at <paramref name="level"/> (1 to 3; level I below) for agreements of the
+    /// built-in <paramref name="preset"/> as the game gives it, on the steps and ordered (see <see cref="Snap"/>), with the contribution an
+    /// agreement starts at: the preset's value for the group (see <see cref="StartTerm"/>), on the steps and within level I's range. The
+    /// editor shows it as the game's, and the validator takes it for the game's own data.
+    /// </summary>
+    public static GroupRange GameRange(PresetInfo preset, ResourceGroupInfo game, int level = 1)
+    {
+        var (low, high) = Ends(game.RangeFor(preset.Key));
+        var start = Math.Clamp(Snap(StartTerm(preset, game.Key)), low, high);
+        var (min, max) = level <= 1 ? (low, high) : Ends(game.RangeFor(preset.Key, level));
+        return new GroupRange(game.Key, min, max, start);
+    }
+
+    /// <summary>The contribution agreements of <paramref name="preset"/> start at in <paramref name="group"/> (any case), as written; 0 when it has none.</summary>
+    public static double StartTerm(PresetInfo preset, string group) =>
+        preset.ResourceTerms.LastOrDefault(t => string.Equals(t.Group, group, StringComparison.OrdinalIgnoreCase))?.Value ?? 0;
+
+    /// <summary>A fraction on the game's contribution steps: the nearest multiple of 5% between -75% and 75% (never -0).</summary>
+    public static double Snap(double fraction)
+    {
+        if (!double.IsFinite(fraction)) return 0;
+        var clamped = Math.Clamp(fraction, VassalCatalog.MinContribution, VassalCatalog.MaxContribution);
+        var snapped = Math.Round(Math.Round(clamped / VassalCatalog.ContributionStep) * VassalCatalog.ContributionStep, 2);
+        return snapped == 0 ? 0 : snapped;
+    }
+
+    // A range's ends on the steps, lower first, whichever the game writes first.
+    static (double Low, double High) Ends(GroupRangeInfo range) => (Snap(Math.Min(range.Min, range.Max)), Snap(Math.Max(range.Min, range.Max)));
+
     static GroupRange? At(IReadOnlyList<GroupRange>? first, string group, int level, Func<int, GroupRange?> explicitAt)
     {
         if (Entry(first, group) is not { } start) return null;

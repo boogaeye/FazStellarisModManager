@@ -503,19 +503,20 @@ public static class VassalValidator
         foreach (var start in e.Contribution ?? [])
         {
             if (c.FindGroup(start.Group) is not { } group) continue;
-            var gameStart = Math.Abs(start.Default - VassalTermsView.GameRange(preset, group).Default) < Tolerance;
+            var gameStart = Math.Abs(start.Default - SubjectRanges.GameRange(preset, group).Default) < Tolerance;
             for (var level = 2; level <= Math.Min(specialist.LevelCount, MaxLevels); level++)
             {
+                // The game's own range at a level the edit has no entry for is as written, which may be the higher end first.
                 var range = SubjectRanges.AtEdit(e.Contribution, e.Levels, group, e.Type, level);
-                if (start.Default >= range.Min - Tolerance && start.Default <= range.Max + Tolerance) continue;
-                if (gameStart && SameSpan(range, VassalTermsView.GameRange(preset, group, level))) continue;
+                if (start.Default >= Math.Min(range.Min, range.Max) - Tolerance && start.Default <= Math.Max(range.Min, range.Max) + Tolerance) continue;
+                if (gameStart && SameEndsAnyOrder(range, SubjectRanges.GameRange(preset, group, level))) continue;
                 yield return Warning(nameof(TypeEdit.Contribution), $"At level {level} the starting value {Percent(start.Default)} is outside the allowed range.", start.Group);
             }
         }
     }
 
-    // The same range whichever way round its ends are written.
-    static bool SameSpan(GroupRange a, GroupRange b) =>
+    // The same ends whichever is written first (the groups and defaults don't count).
+    static bool SameEndsAnyOrder(GroupRange a, GroupRange b) =>
         Math.Abs(Math.Min(a.Min, a.Max) - Math.Min(b.Min, b.Max)) < Tolerance && Math.Abs(Math.Max(a.Min, a.Max) - Math.Max(b.Min, b.Max)) < Tolerance;
 
     static IEnumerable<VassalIssue> GroupWarnings(IReadOnlyList<string>? resources, double? weight)
