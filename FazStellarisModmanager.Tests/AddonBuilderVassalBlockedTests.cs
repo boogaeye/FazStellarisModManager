@@ -245,6 +245,24 @@ public class AddonBuilderVassalBlockedTests
         Assert.DoesNotContain("faz_not_allowed", Utf8WithBom(Build(Settings(Unblocked(Mining))), AddonBuilder.VassalLocalisationPath));
     }
 
+    [Fact]
+    public void A_type_left_out_because_it_blocks_its_own_starting_value_writes_no_possible_lines_and_no_not_allowed_text()
+    {
+        // Mining starts at joins_overlord_wars_none, so blocking it is an error and the whole type is left out (with the switch and another block too).
+        var left = Mining with { Blocked = ["joins_overlord_wars_none", "joins_subject_wars_none"] };
+        Assert.DoesNotContain(VassalValidator.Buildable(Settings(left), Files, TechAddonCatalog.Empty).Types, t => ReferenceEquals(t, left));
+
+        var output = Build(Settings(left));
+
+        foreach (var file in output.Files)
+        {
+            var text = Encoding.UTF8.GetString(file.Bytes);
+            Assert.DoesNotContain("preset_faz_mining_concession", text);
+            Assert.DoesNotContain("faz_not_allowed_", text);
+            Assert.DoesNotContain("# Faz Addons", text);
+        }
+    }
+
     // A specialist with bonuses at both levels: level I's subject perk is named (with spaces around), level II's overlord perk too, and level I
     // has an overlord perk name but no overlord bonuses, so no such perk.
     static readonly SubjectType Ward = new("preset_faz_ward", "Ward", "", "", "GFX_diplomacy_status_is_vassal", "preset_vassal",

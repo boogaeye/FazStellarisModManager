@@ -198,6 +198,18 @@
                             <span>@(catalog.FindTerm(VassalValidator.ForcedTerms[0].Key)?.Name ?? "Specialist role")</span>
                             <span class="muted small">@(levels is not null ? "its own specialist (see Levels)" : "none" + (specialists.Length > 0 ? $" ({specialists} are locked to their own types)" : ""))</span>
                         </div>
+                        @if (VassalTermsView.UnblockableKeys(t, catalog) is { Count: > 0 } unblockable)
+                        {
+                            <div class="vterm vtc">
+                                <span class="muted small">Blocked, but the build ignores these</span>
+                                <div class="vals">
+                                    @foreach (var key in unblockable)
+                                    {
+                                        @UnblockableChip(index, key)
+                                    }
+                                </div>
+                            </div>
+                        }
                     </div>
                     <div class="note">
                         The starting value can't be blocked (blocked values are greyed out in the select), and every term keeps at least one allowed value. In
@@ -264,6 +276,11 @@
                                 <div>
                                     <div>Keep full diplomatic weight</div>
                                     <div class="small muted">Skips the −50% diplomatic weight the game gives most subjects (Satrapy and Doctrinal Proxy skip it too).</div>
+                                    @foreach (var issue in issues.Where(i => i.Field == nameof(SubjectType.FullDiplomaticWeight)))
+                                    {
+                                        var error = issue.Level == TechIssueLevel.Error;
+                                        <div class="iss @(error ? "err" : "warn")">@((error ? "✖ " : "⚠ ") + issue.Message)</div>
+                                    }
                                 </div>
                             </div>
                         </div>
@@ -1231,8 +1248,17 @@ else
         var css = "v" + (state.Start ? " start" : "") + (state.Blocked ? " no" : "");
         var key = value.Key;
         if (ReadOnly || !state.CanToggle) return @<span class="@css" title="@(state.Reason ?? (state.Blocked ? "Blocked" : "Allowed"))">@value.Name</span>;
-        return @<button class="@css" aria-pressed="@(state.Blocked ? "true" : "false")" aria-label="@($"Block {value.Name}")"
+        return @<button class="@css" aria-pressed="@(state.Blocked ? "true" : "false")" aria-label="@((state.Blocked ? "Allow " : "Block ") + value.Name)"
                         title="@(state.Blocked ? "Blocked: click to allow it" : "Allowed: click to block it")" @onclick="() => ToggleBlocked(index, term, key)">@value.Name</button>;
+    }
+
+    // A blocked key that can't be blocked (see VassalTermsView.UnblockableKeys): a click drops it from the type's blocked values; read-only shows it.
+    RenderFragment UnblockableChip(int index, string key)
+    {
+        var text = key + " · can't be blocked" + (ReadOnly ? "" : " ×");
+        if (ReadOnly) return @<span class="v no" title="Ignored by the build: this value can't be blocked for custom types">@text</span>;
+        return @<button class="v no" aria-label="@("Remove " + key + " from the blocked values")" title="Ignored by the build: click to remove it"
+                        @onclick="() => Unblock(index, key)">@text</button>;
     }
 
     // The name of a level's perk for the subject's (or the overlord's) bonuses, with the generated name as the placeholder (blank keeps it).
@@ -1441,6 +1467,9 @@ else
         var catalog = Catalog;
         return EditType(index, t => VassalTermsView.ToggleBlocked(t, catalog, term, value), now: true);
     }
+
+    // A blocked key that can't be blocked removed from the type's blocked values.
+    Task Unblock(int index, string key) => EditType(index, t => VassalTermsView.Unblock(t, key), now: true);
 
     Task SetRequirements(int index, ChangeEventArgs e)
     {

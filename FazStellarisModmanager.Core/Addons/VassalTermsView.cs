@@ -366,6 +366,19 @@ public static class VassalTermsView
     public static int BlockedCount(SubjectType type, VassalCatalog catalog) =>
         (type.Blocked ?? []).Where(k => VassalValidator.IsBlockable(catalog, k)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
+    /// <summary>
+    /// The keys a type lists as blocked that can't be blocked (see <see cref="VassalValidator.IsBlockable"/>: the mod defining them was removed,
+    /// they became locked, their term is hidden…), each once (any case), in <see cref="SubjectType.Blocked"/> order. The build skips them and the
+    /// type has a warning for each; <see cref="Unblock"/> clears it.
+    /// </summary>
+    public static IReadOnlyList<string> UnblockableKeys(SubjectType type, VassalCatalog catalog) =>
+        (type.Blocked ?? []).Where(k => !string.IsNullOrWhiteSpace(k) && !VassalValidator.IsBlockable(catalog, k))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The type without <paramref name="key"/> in its blocked values (any case; none left gives null).</summary>
+    public static SubjectType Unblock(SubjectType type, string key) =>
+        type with { Blocked = (type.Blocked ?? []).Where(k => !SameKey(k, key)).ToList() is { Count: > 0 } left ? left : null };
+
     static bool IsBlocked(SubjectType type, string value) => (type.Blocked ?? []).Any(k => SameKey(k, value));
 
     // ---- Contribution ranges ----

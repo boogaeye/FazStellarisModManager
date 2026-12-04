@@ -208,7 +208,7 @@ public class VassalBlockedTermsTests
 
         Assert.Equal(["subject_cannot_expand"], types[0].Blocked!);
         Assert.Null(types[1].Blocked);
-        Assert.DoesNotContain(Of(types[0]), i => i.Field == nameof(SubjectType.Terms)); // no "can't be blocked" warning for an empty key
+        Assert.DoesNotContain(Of(types[0]), i => i.Message.Contains("can't be blocked")); // no "can't be blocked" warning for an empty key
     }
 
     // ---- What a value's possible excludes
@@ -287,10 +287,16 @@ public class VassalBlockedTermsTests
         }
     }
 
+    // Ward with a starting value for every term it blocks values of.
+    static SubjectType WardSet() => Ward() with
+    {
+        Terms = new Dictionary<string, string> { ["joins_overlord_wars"] = "joins_overlord_wars_all", ["subject_expand"] = "subject_can_expand" },
+    };
+
     [Fact]
     public void A_type_blocking_values_and_keeping_its_full_diplomatic_weight_has_no_issues_and_is_built()
     {
-        var type = Ward();
+        var type = WardSet();
 
         Assert.Empty(Of(type));
         Assert.True(Built(type, Game, Techs));
@@ -327,7 +333,7 @@ public class VassalBlockedTermsTests
     [InlineData(Basic)]
     public void A_blocked_value_that_cannot_be_blocked_is_a_warning_once_and_ignored(string key)
     {
-        var type = Ward() with { Blocked = [key, "subject_cannot_expand", key] };
+        var type = WardSet() with { Blocked = [key, "subject_cannot_expand", key] };
 
         var warning = Assert.Single(Of(type));
         Assert.Equal((TechIssueLevel.Warning, nameof(SubjectType.Terms), key + " can't be blocked for custom types, so it's ignored."),
@@ -339,12 +345,53 @@ public class VassalBlockedTermsTests
     [Fact]
     public void The_switch_without_the_games_diplomatic_weight_value_in_the_mod_list_is_a_warning()
     {
-        var warning = Assert.Single(Of(Ward(), NoWeight));
+        var warning = Assert.Single(Of(WardSet(), NoWeight));
         Assert.Equal((TechIssueLevel.Warning, nameof(SubjectType.FullDiplomaticWeight),
                 "The game's −50% diplomatic weight for subjects (naval_cap_unmodified) isn't in the mod list, so the switch does nothing."),
             (warning.Level, warning.Field, warning.Message));
-        Assert.True(Built(Ward(), NoWeight, Techs));
-        Assert.Empty(Of(Ward() with { FullDiplomaticWeight = false }, NoWeight));
+        Assert.True(Built(WardSet(), NoWeight, Techs));
+        Assert.Empty(Of(WardSet() with { FullDiplomaticWeight = false }, NoWeight));
+    }
+
+    [Fact]
+    public void The_switch_warns_too_when_the_games_diplomatic_weight_value_is_not_in_its_term()
+    {
+        using var f = VassalFixture.GameWithSpecialists().Base(WeightTermsFile, WeightTerms).Base(ShapesFile, MarketFixture.LfText(Shapes))
+            .Base(WeightValuesFile, MarketFixture.LfText(WeightValues.Replace("term = naval_capacity", "term = joins_overlord_wars")));
+        var elsewhere = f.VassalCatalog(VassalFixture.Names());
+
+        var warning = Assert.Single(Of(WardSet(), elsewhere));
+        Assert.Equal((TechIssueLevel.Warning, nameof(SubjectType.FullDiplomaticWeight)), (warning.Level, warning.Field));
+        Assert.Contains("naval_cap_unmodified", warning.Message);
+        Assert.Empty(Of(WardSet(), Game));
+    }
+
+    [Fact]
+    public void A_term_with_blocked_values_but_no_starting_value_is_a_warning_once_per_term()
+    {
+        // Ward blocks values of Expansion and Joins Overlord Wars; a value listed twice still warns once.
+        var type = Ward() with
+        {
+            Terms = null,
+            Blocked = ["subject_cannot_expand", "SUBJECT_CANNOT_EXPAND", "joins_overlord_wars_none"],
+        };
+
+        var warnings = Of(type).Where(i => i.Message.Contains("values are blocked")).ToList();
+
+        Assert.Equal(["Expansion: values are blocked but no starting value is set, so the game picks one.",
+            "joins_overlord_wars: values are blocked but no starting value is set, so the game picks one."], warnings.Select(w => w.Message).Order().ToList());
+        Assert.All(warnings, w => Assert.Equal((TechIssueLevel.Warning, nameof(SubjectType.Terms)), (w.Level, w.Field)));
+        Assert.True(Built(type, Game, Techs));
+    }
+
+    [Fact]
+    public void No_starting_value_warning_when_the_term_is_set_or_the_blocked_keys_cannot_be_blocked()
+    {
+        Assert.DoesNotContain(Of(WardSet()), i => i.Message.Contains("no starting value"));
+        Assert.DoesNotContain(Of(WardSet() with { Terms = new Dictionary<string, string> { ["JOINS_OVERLORD_WARS"] = "joins_overlord_wars_all", ["Subject_Expand"] = "subject_can_expand" } }),
+            i => i.Message.Contains("no starting value"));
+        Assert.DoesNotContain(Of(Ward() with { Blocked = ["made_up_value", "naval_cap_unmodified", "subject_expand_guarded", Basic] }),
+            i => i.Message.Contains("no starting value"));
     }
 
     // ---- Perk names

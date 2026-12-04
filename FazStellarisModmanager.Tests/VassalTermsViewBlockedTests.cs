@@ -166,6 +166,29 @@ public class VassalTermsViewBlockedTests
     }
 
     [Fact]
+    public void Unblockable_keys_are_the_blocked_keys_that_cannot_be_blocked_once_each_in_blocked_order()
+    {
+        var type = Type("made_up_value", "joins_subject_wars_none", "NAVAL_CAP_UNMODIFIED", "Made_Up_Value", "joins_subject_wars_guarded", "", "subject_loyalty_effects");
+
+        Assert.Equal(["made_up_value", "NAVAL_CAP_UNMODIFIED", "joins_subject_wars_guarded", "subject_loyalty_effects"], VassalTermsView.UnblockableKeys(type, Game));
+        Assert.Empty(VassalTermsView.UnblockableKeys(Type(), Game));
+        Assert.Empty(VassalTermsView.UnblockableKeys(Type("joins_subject_wars_none"), Game));
+    }
+
+    [Fact]
+    public void Unblock_drops_the_key_in_any_case_and_leaves_none_when_it_was_the_last()
+    {
+        var type = Type("made_up_value", "joins_subject_wars_none", "MADE_UP_VALUE");
+
+        var left = VassalTermsView.Unblock(type, "Made_Up_Value");
+
+        Assert.Equal(["joins_subject_wars_none"], left.Blocked!);
+        Assert.Null(VassalTermsView.Unblock(Type("made_up_value"), "made_up_value").Blocked);
+        Assert.Null(VassalTermsView.Unblock(Type(), "made_up_value").Blocked);
+        Assert.Empty(VassalTermsView.UnblockableKeys(left, Game));
+    }
+
+    [Fact]
     public void The_blocked_count_counts_each_value_it_can_block_once()
     {
         Assert.Equal(0, VassalTermsView.BlockedCount(Type(), Game));

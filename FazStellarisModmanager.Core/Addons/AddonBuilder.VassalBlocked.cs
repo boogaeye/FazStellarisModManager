@@ -4,9 +4,6 @@ namespace FazStellarisModmanager.Core.Addons;
 // (written by TermValueFiles), the blocked values' tooltip text, and the preview of those lines.
 public static partial class AddonBuilder
 {
-    // The hidden term of the game's diplomatic weight value (VassalValidator.DiplomaticWeightValue).
-    const string NavalCapacityTerm = "naval_capacity";
-
     // The values a type blocks that can be blocked (see VassalValidator.IsBlockable), as the catalog has them: in the type's order, each once.
     static IEnumerable<AgreementTermValueInfo> BlockedValues(SubjectType t, VassalCatalog catalog) =>
         (t.Blocked ?? [])
@@ -35,7 +32,7 @@ public static partial class AddonBuilder
             foreach (var v in BlockedValues(t, catalog))
                 Add(v.Key, v.Term!, BlockedLine(t));
         foreach (var t in types.Where(t => t.FullDiplomaticWeight))
-            Add(VassalValidator.DiplomaticWeightValue, NavalCapacityTerm, WeightLine(t));
+            Add(VassalValidator.DiplomaticWeightValue, VassalValidator.DiplomaticWeightTerm, WeightLine(t));
         return lines;
     }
 

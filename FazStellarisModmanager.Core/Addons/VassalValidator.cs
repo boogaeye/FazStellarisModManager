@@ -62,6 +62,9 @@ public static class VassalValidator
     /// <summary>The game's hidden term value that gives most subjects −50% diplomatic weight; <see cref="SubjectType.FullDiplomaticWeight"/> excludes a type from it.</summary>
     public const string DiplomaticWeightValue = "naval_cap_unmodified";
 
+    /// <summary>The hidden term <see cref="DiplomaticWeightValue"/> belongs to in the game.</summary>
+    public const string DiplomaticWeightTerm = "naval_capacity";
+
     /// <summary>
     /// A term value a custom type can block (any case): a value of a term custom types set (one the negotiation screen shows, other than
     /// Contribution) that isn't locked to a preset: exactly the values the editor's term choices offer (they use this too).
@@ -499,7 +502,11 @@ public static class VassalValidator
         // The build skips what can't be blocked, and has nothing to exclude the type from without the game's value.
         foreach (var key in (t.Blocked ?? []).Where(k => !IsBlockable(c, k)).Distinct(StringComparer.OrdinalIgnoreCase))
             yield return Warning(nameof(SubjectType.Terms), $"{key} can't be blocked for custom types, so it's ignored.");
-        if (t.FullDiplomaticWeight && c.FindTermValue(DiplomaticWeightValue) is null)
+        foreach (var term in c.Terms.Where(x => !x.Hidden && !x.IsResource))
+            if (term.Values.Any(v => IsBlockable(c, v.Key) && (t.Blocked ?? []).Any(k => SameKey(k, v.Key)))
+                && !(t.Terms ?? new Dictionary<string, string>()).Any(kv => SameKey(kv.Key, term.Key) && !string.IsNullOrEmpty(kv.Value)))
+                yield return Warning(nameof(SubjectType.Terms), $"{term.Name}: values are blocked but no starting value is set, so the game picks one.");
+        if (t.FullDiplomaticWeight && (c.FindTermValue(DiplomaticWeightValue) is not { } weight || !SameKey(weight.Term ?? "", DiplomaticWeightTerm)))
             yield return Warning(nameof(SubjectType.FullDiplomaticWeight),
                 $"The game's −50% diplomatic weight for subjects ({DiplomaticWeightValue}) isn't in the mod list, so the switch does nothing.");
         foreach (var w in BonusWarnings(t.SubjectBonuses, nameof(SubjectType.SubjectBonuses), "", techs)) yield return w;
