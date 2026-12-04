@@ -287,3 +287,93 @@ Keep non-trivial logic in static Core helpers (`VassalTermsView`) with unit test
   - determinism, and the build being the same without names or modifiers.log.
 - **Session:** protocol 8, round trip.
 - **Real data:** build the mockup's example against the user's 4.6.1 install, inspect the files, then the in-game checks above.
+
+## Addition (2026-12-04): blocked term values, full diplomatic weight, perk names
+**Mockup (accepted):** `.superpowers/brainstorm/941-1796403843/content/blocked-terms.html`.
+
+**User's words:**
+- "some subject types have terms that are restricted like the overlord must defend scholariums because they are made to be defenseless, so the term subject wars doesn't allow none. I want that to be in the custom subjects too."
+- Asked whether the −50% diplomatic weight of vassals is the type's or the game's, then: "Yes add a switch."
+- "Can't the perks be named that are part of the specialization levels … make the current thing unless making perk names are easy." They are easy (perks already get generated names), so they are included.
+
+**Facts (4.6.1):**
+- **Blocking is done by the values, not the terms or presets.** Each term value's `possible` lists the presets that can't use it, e.g. `joins_subject_wars_none` has `custom_tooltip = { fail_text = not_allowed_for_scholarium NOT = { agreement_preset = preset_scholarium } }`. The loc is `not_allowed_for_scholarium: "$TRIGGER_FAIL$Not allowed for §YScholarium§! preset."`. Scholarium is blocked from Subject Conflicts None and Offensive, Can Be Integrated, and Can't Expand.
+- **The −50% diplomatic weight** is the hidden term value `naval_cap_unmodified` (term `naval_capacity`): `possible = { NOR = { agreement_preset = preset_satrapy … preset_relic_satrapy … preset_luminarium … preset_doctrinal_proxy } }` and `target_modifier = { diplo_weight_mult = -0.5 }`. Only Satrapy and Relic Satrapy list `naval_capacity` in their presets (their own values). Doctrinal Proxy lists nothing and is excluded, so it gets no value and no penalty. Custom types get the −50% today.
+- **The addon already ships the game's term values file.** `GroupFiles` ships each winning term values file holding a changed built-in group, whole under its own name, edited in place. Every custom type adds a 0 to 0 line to each built-in group, so with any custom type `00_agreement_term_values.txt` is already shipped.
+- **Perks already have names:** `"<Name> Bonuses <I|II|III>"` and `"<Name> Advisory <I|II|III>"`.
+
+**Approaches (decided):**
+- **Blocking: chosen: append a line to the blocked value's `possible`** in the shipped file, the game's own way, with the game's tooltip wording. Rejected: anything on the preset or term; the game has no such field.
+- **Diplomatic weight: chosen: exclude the type in `naval_cap_unmodified`'s `possible`,** exactly as Doctrinal Proxy is excluded. Rejected (was the first proposal): an own value for `naval_capacity` named in the preset, which leaves the game's value possible for the type and needed an in-game check.
+
+**Non-goals:** blocking values for base-game types; a diplomatic weight switch for base-game types; perk descriptions or icons.
+
+### Data model
+```csharp
+public sealed record SubjectType(
+    …, SubjectLevels? Levels = null,
+    IReadOnlyList<string>? Blocked = null,          // NEW: term value keys agreements of the type can't use
+    bool FullDiplomaticWeight = false);             // NEW: no −50% diplomatic weight (excluded from naval_cap_unmodified)
+
+public sealed record SubjectLevel(
+    double Years = 0, IReadOnlyList<Bonus>? Subject = null, IReadOnlyList<Bonus>? Overlord = null,
+    IReadOnlyList<GroupRange>? Contribution = null,
+    string SubjectPerk = "", string OverlordPerk = "");   // NEW: perk names; blank = the generated name
+```
+- Equality and hashing by value as for the other fields (`Blocked` in order, an empty list equals null). `AddonSettingsStore` drops nulls.
+- **Blockable value:** a value of a term custom types set (visible, discrete, not Contribution) that isn't locked to a preset, i.e. a value `VassalTermsView.TermChoices` offers. One shared predicate in Core (the validator must not reference `VassalTermsView`), used by the validator, the builder and the editor.
+- **The game's diplomatic weight value** is the constant key `naval_cap_unmodified`.
+- **Derived key:** loc `faz_not_allowed_<slug>`.
+
+### Reading the game
+- **`AgreementTermValueInfo.NotAllowedFor`** (presets, case as written; empty by default): the presets the value's `possible` excludes, from entries at the top level of `possible`:
+  - `NOT = { agreement_preset = P }` holding only that entry, alone or inside a `custom_tooltip`;
+  - `NOR = { agreement_preset = P … }` holding only such entries.
+  - Other shapes are ignored.
+
+### Validation
+Errors (leave the type out):
+- **the type's starting value of a term is blocked:** "<Term>: the starting value <Value> is blocked.";
+- **every blockable value of a term is blocked:** "<Term>: every value is blocked."
+
+Warnings (never change the build):
+- **a blocked key that isn't blockable** (unknown, a hidden term's, locked, or a group): "<key> can't be blocked for custom types, so it's ignored." The build skips it.
+- **`FullDiplomaticWeight` on while the mod list has no `naval_cap_unmodified`:** "The game's −50% diplomatic weight for subjects (naval_cap_unmodified) isn't in the mod list, so the switch does nothing."
+
+### Building
+- **Term values files:** a winning term values file is shipped (whole, under its own name, edited in place, every other byte the same) when it holds a changed built-in group (as today), a value a buildable type blocks, or `naval_cap_unmodified` while a buildable type has the switch. Each file is written once with all its edits.
+- **In each definition of a blocked value** whose `term` is the catalog's term for that value: at the end of its last `possible` block (a new `possible = { … }` block at the end of the definition when it has none), one line per buildable type blocking it, in settings order:
+  `custom_tooltip = { fail_text = faz_not_allowed_<slug> NOT = { agreement_preset = preset_faz_<slug> } } # Faz Addons`
+  Duplicates in `Blocked` give one line. The order of `Blocked` doesn't change the bytes.
+- **In each definition of `naval_cap_unmodified`** (term `naval_capacity`): at the same place, one line per buildable type with the switch, in settings order:
+  `NOT = { agreement_preset = preset_faz_<slug> } # Faz Addons`
+- **Localisation:**
+  - per buildable type with a blocked value that the build writes: `faz_not_allowed_<slug>: "$TRIGGER_FAIL$Not allowed for §Y<Name>§! preset."`;
+  - a perk whose level has a non-blank `SubjectPerk` / `OverlordPerk` (trimmed) gets that name instead of the generated one.
+- **Preview:** `VassalTypeText` gains a part with the lines the type adds to the game's term values, one per line as `<value key>: <line>`: its blocked values first (in `Blocked` order, skipping unblockable keys and duplicates), then `naval_cap_unmodified` when the switch is on. "" when none.
+- **Sessions:** protocol 8 isn't released yet, so it stays 8. The framing round trip covers the new fields.
+
+### UI (following the accepted mockup)
+- **Default terms:**
+  - under each term's starting-value select, a chip per blockable value: the starting value highlighted, blocked values red and struck through with ⛔;
+  - clicking a chip blocks or allows it. The starting value and a term's last allowed value can't be blocked (no toggle; the title says why);
+  - in the select, blocked values are disabled and labelled "(blocked)";
+  - the section heading shows "N blocked" when any.
+- **New type from a built-in type:** `Blocked` gets the blockable values whose `NotAllowedFor` names the source preset (the source's starting values never are), and `FullDiplomaticWeight` is on when `naval_cap_unmodified`'s `NotAllowedFor` names it. A copy of a custom type keeps both.
+- **Bonuses:** at the bottom of "Subject gets", a switch "Keep full diplomatic weight" with the note "Skips the −50% diplomatic weight the game gives most subjects (Satrapy and Doctrinal Proxy skip it too)."
+- **Level cards:** above each side's bonus list, a "Perk name" input with the generated name as placeholder, shown when that side of the level has bonuses (the perk exists only then). Blank keeps the generated name; the name is kept when the bonuses are removed.
+- **Preview:** the new part under "Lines added to the game's term values".
+- **Logic in `VassalTermsView`** with unit tests: toggling a block (refusing the starting value and the last allowed one), the blocked count, the new-type prefill, the switch, setting a perk name, the generated perk name (shared with the builder).
+
+### Risks to check in game
+5. A blocked value is greyed out in negotiation with "Not allowed for <Name> preset.", and the AI doesn't propose it.
+6. An agreement already signed with a value blocked later: record what the game does.
+7. The switch removes the −50% from the subject's diplomatic weight.
+8. Perk names show in the specialist panel.
+
+### Testing
+- **Model:** equality, hashing and the store for the new fields.
+- **Catalog:** `NotAllowedFor` with the game's shapes (`custom_tooltip` + `NOT`, plain `NOT`, `NOR`) and ignored shapes.
+- **Validator:** each new error and warning.
+- **Builder:** an edited term values file with a blocked value that has a `possible`, one without, and `naval_cap_unmodified` with the switch (every other byte the same); a file shipped only for blocks; two types blocking one value; loc; perk names; determinism; the preview part.
+- **Real data:** a custom type copied from Scholarium with the switch and named perks, built against the user's 4.6.1 install.

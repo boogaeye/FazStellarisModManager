@@ -86,3 +86,34 @@
 - [ ] Catalog: the specialists and per-level ranges of Bulwark, Scholarium and Prospectorium from the user's 4.6.1 install.
 - [ ] Build the Mining Concession in a scratch harness and inspect every generated file.
 - [ ] List the in-game checks (the spec's Risks) for the user's test.
+
+## Addition (2026-12-04): blocked term values, full diplomatic weight, perk names
+**Spec:** the section "Addition (2026-12-04)" at the end of the spec. **Mockup:** `.superpowers/brainstorm/941-1796403843/content/blocked-terms.html`. The repo conventions above apply.
+
+### Task 5: Core (model, catalog, validator, builder, preview; TDD)
+- [ ] **Model:** `SubjectType.Blocked` and `FullDiplomaticWeight`, `SubjectLevel.SubjectPerk` and `OverlordPerk`, at the end of the records, exactly as in the spec. Equality, hashing, `AddonSettingsStore`.
+- [ ] **Shared predicate** for a blockable value (the values `VassalTermsView.TermChoices` offers), in Core outside `VassalTermsView`; `TermChoices` uses it too. The constant `naval_cap_unmodified`. The generated perk name, public so the editor can show it as a placeholder.
+- [ ] **Catalog:** `AgreementTermValueInfo.NotAllowedFor` with the spec's shapes. Test with the game's `joins_subject_wars_none` shape (custom_tooltip + NOT), a plain NOT, `naval_cap_unmodified`'s NOR, and ignored shapes.
+- [ ] **Validator:** the two errors and two warnings, worded as in the spec.
+- [ ] **Builder:**
+  - generalise the term values file pass (`GroupFiles`) so each winning file is written once with its group edits, its blocked-value lines and its `naval_cap_unmodified` lines;
+  - the lines, their place (end of the last `possible`, a new block when missing) and order exactly as in the spec;
+  - loc `faz_not_allowed_<slug>` and perk names;
+  - the preview part in `VassalTypeText`.
+- [ ] **Tests:** the spec's Testing list for the model, catalog, validator and builder, plus the framing round trip with the new fields (protocol stays 8).
+- [ ] Full suite, then commit: `feat: blocked term values, full diplomatic weight and perk names for custom subject types`
+
+### Task 6: UI
+- [ ] **Default terms:** value chips, toggling, disabled "(blocked)" options, the "N blocked" heading tag, as in the spec and mockup.
+- [ ] **Bonuses:** the "Keep full diplomatic weight" switch and note under "Subject gets".
+- [ ] **Level cards:** "Perk name" inputs with the generated name as placeholder, shown when that side has bonuses.
+- [ ] **New type from a built-in type:** prefill `Blocked` and `FullDiplomaticWeight` from the catalog (in `VassalTermsView.NewType`).
+- [ ] **Preview:** the new part under "Lines added to the game's term values".
+- [ ] **Logic in `VassalTermsView`** with unit tests: toggle (refusing the starting value and the last allowed value), blocked count, prefill, switch, perk name.
+- [ ] **CSS:** the mockup's chip classes under the addons page scope in `site.css`.
+- [ ] Build the solution, run all tests, then commit: `feat: Vassal Terms editor: blocked term values, full diplomatic weight switch, perk names`
+
+### Task 7: Real-data check (controller)
+- [ ] `NotAllowedFor` for Scholarium's values and `naval_cap_unmodified` from the user's 4.6.1 install.
+- [ ] Build a custom type copied from Scholarium with the switch and named perks in the scratch harness; inspect the edited `00_agreement_term_values.txt` (only the added lines differ) and the loc.
+- [ ] Add the spec's in-game checks 5–8 to the user's test list.
