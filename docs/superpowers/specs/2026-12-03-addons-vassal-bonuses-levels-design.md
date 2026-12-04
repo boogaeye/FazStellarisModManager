@@ -109,7 +109,7 @@ public sealed record TypeEdit(string Type, IReadOnlyList<GroupRange> Contributio
 public sealed record LevelRanges(int Level, IReadOnlyList<GroupRange> Contribution);   // Level 2 or 3; Default ignored
 ```
 - **Equality and hashing:** by value, lists in order, as for the existing records. `AddonSettingsStore` drops nulls on load.
-- **Allowed groups:** the groups in `Contribution` (level I) are the allowed groups at every level. A level entry for a group that level I doesn't allow is an error. This applies to custom types only.
+- **Allowed groups:** the groups in `Contribution` (level I) are the allowed groups at every level. A level entry for a group that level I has no entry for is an error. A level I range of 0 to 0 also means the group is not allowed (the editor shows it that way, and a custom group with a non-zero base range is turned off by a 0 to 0 entry): the group stays at 0 at every level, its level entries are ignored with a warning, and the build writes only its level I line. This applies to custom types only.
 - **TypeEdit levels** (base-game specialists):
   - A level with no explicit entry keeps the game's own range at that level. When the edit also has a level-I entry for that group, a tier line repeating the game's range is written (see Building).
   - A level entry may exist without a level-I entry for that group; the game's level-I range then stays.
@@ -157,8 +157,9 @@ Errors leave the custom type out, as today. They depend only on files and settin
 **Warnings** never change the build:
 - an unknown modifier, or one that may not apply to an empire, worded as in `TechValidator` and depending on the modifier list's source;
 - a bonus value of 0;
-- the starting value outside a later level's effective range: "At level N the starting value X is outside the allowed range." For a TypeEdit, this applies to groups with a level-I entry: its Default against the edit's effective range at each later level. It is skipped at a level where the edit's Default equals the game's starting value for that group and the edit's range there equals the game's range at that level: the game's own data is that way (Bulwark starts at -30% with a level II range of -75% to -45%), and the editor stores the game's values explicitly for groups the user didn't touch.
-- levels on with no level bonuses at all.
+- the starting value outside a later level's effective range: "At level N the starting value X is outside the allowed range." For a TypeEdit, this applies to groups with a level-I entry: its Default against the edit's effective range at each later level. It is skipped at a level where the edit's Default equals the game's starting value for that group and the edit's range there equals the game's range at that level: the game's own data is that way (Bulwark starts at -30% with a level II range of -75% to -45%), and an old change, or a group the user edited, can hold the game's values explicitly.
+- levels on with no level bonuses at all;
+- level entries for a group whose level I range is 0 to 0: "Level II: the range for <group> is ignored because level I doesn't allow the group."
 
 ## Building (`AddonBuilder`)
 For each buildable custom type:
@@ -214,7 +215,7 @@ For each buildable custom type:
 - **Per-level Contribution:** wherever a type's level-1 range lines are written today (appended to built-in groups in place, or in new custom groups), a specialist type also gets one line per level 2..N after its level-1 line, using that level's **effective** range:
   `modifier = { set = X agreement_preset = <preset> has_active_specialization = <specialist> specialist_tier = N } # Faz Addons`
   - Every level ≥ 2 gets a line, even when it equals the previous one, so it doesn't matter whether `specialist_tier` means "exactly" or "at least".
-  - Groups level I doesn't allow stay `set = 0` at every level (one line, as today).
+  - Groups level I doesn't allow (no entry, or a 0 to 0 range) stay `set = 0` at every level (one line, as today).
   - **TypeEdit with Levels** (base-game specialists), using the preset's real specialist key:
     - **A group with a level-1 entry in the edit:** after its level-1 line, write a tier line for **every** level 2..count. Each uses the effective range (the edit's entry, else the game's range at that level), because the appended level-1 line would otherwise win at those levels.
     - **A group with only level entries:** one tier line per explicit entry, appended at the end of the block, where it still wins at its level.
@@ -254,7 +255,7 @@ Custom type editor:
   - With Levels off, as today.
 - **Type list:** custom specialists show "custom · specialist · N levels"; other custom types with bonuses show "custom · N bonuses".
 - **Base-game specialists:** the Contribution editor shows a column per level with the game's per-level ranges.
-  - Editing a level writes `TypeEdit.Levels`. The editor stores every level of that preset when any level is edited, so the result is explicit.
+  - Editing a level writes `TypeEdit.Levels`. For the edited group, and for every group the change already has an entry for, the editor stores level I and every later level (the game's values where unedited), so those groups are explicit. Other groups get no entries and keep following the game and the other mods. A level entry without ranges counts as no entry everywhere.
   - The old "your range applies at every tier" warning only shows when `Levels` is null.
 - **Validation:** issue lists as today. **Session clients:** read-only, as today.
 
