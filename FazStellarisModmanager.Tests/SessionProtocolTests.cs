@@ -61,7 +61,7 @@ public class SessionProtocolTests
     }
 
     [Fact]
-    public void Protocol_is_version_7() => Assert.Equal(7, SessionProtocol.Version);
+    public void Protocol_is_version_8() => Assert.Equal(8, SessionProtocol.Version);
 
     [Theory]
     [InlineData(false, false, StreamMode.Off, false, false)]
