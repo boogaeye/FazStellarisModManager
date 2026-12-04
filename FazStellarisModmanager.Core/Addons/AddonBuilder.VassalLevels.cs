@@ -209,11 +209,12 @@ public static partial class AddonBuilder
     /// The range lines of a group, in the order Faz Addons writes them (the last matching one wins in game):
     /// <list type="bullet">
     /// <item>each built-in type change with a level I range for the group: that range, then a line for each of its level ranges for the group,
-    /// in level order, at that level of the game's specialist (levels without one keep the game's lines);</item>
+    /// in level order, at that level of the game's specialist. A level without one gets no line, so the level I line, coming after the game's
+    /// own lines, applies at that level too;</item>
     /// <item>each custom type: its level I range, then for a type with levels a line for every later level with that level's effective range
-    /// (see <see cref="SubjectRanges.At(IReadOnlyList{GroupRange}, IReadOnlyList{SubjectLevel}, string, int)"/>), even one equal to the level before, so it doesn't matter whether specialist_tier means that level
-    /// or that level and up. A type without a range for the group gets one 0 to 0 line when <paramref name="notAllowedWithoutRange"/>, else
-    /// none (the group's base applies to it);</item>
+    /// (see <see cref="SubjectRanges.At(IReadOnlyList{GroupRange}, IReadOnlyList{SubjectLevel}, string, int)"/>), even one equal to the
+    /// level before, so it doesn't matter whether specialist_tier means that level or that level and up. A type without a range for the group
+    /// gets one 0 to 0 line when <paramref name="notAllowedWithoutRange"/>, else none (the group's base applies to it);</item>
     /// <item>last, the level ranges of built-in type changes without a level I range for the group, where they still win at their level.</item>
     /// </list>
     /// </summary>
