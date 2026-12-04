@@ -100,6 +100,7 @@ public class AddonBuilderVassalLevelsTests
     static readonly string ConcessionPresetText = MarketFixture.LfText("""
         preset_faz_mining_concession = {
         	icon = "GFX_diplomacy_status_is_satrapy"
+        	specialist_type = specialist_faz_mining_concession
         	term_data = {
         		discrete_terms = {
         			{ key = subject_integration value = subject_can_not_be_integrated }
@@ -223,6 +224,19 @@ public class AddonBuilderVassalLevelsTests
         	sound = "discovery"
         	ping = "mixed_notification_green"
         	category = diplomacy
+        }
+        """) + Lf;
+
+    // The level boxes of the specialist panel: the engine draws level N with GFX_specialist_tier_<specialist>_N_off/_on (main perks have no
+    // icon of their own), so each level gets the game's images of the chosen icon.
+    static readonly string TiersText = MarketFixture.LfText("""
+        spriteTypes = {
+        	spriteType = { name = "GFX_specialist_tier_specialist_faz_mining_concession_1_off" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_prospectorium_1_off.dds" }
+        	spriteType = { name = "GFX_specialist_tier_specialist_faz_mining_concession_1_on" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_prospectorium_1_on.dds" }
+        	spriteType = { name = "GFX_specialist_tier_specialist_faz_mining_concession_2_off" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_prospectorium_2_off.dds" }
+        	spriteType = { name = "GFX_specialist_tier_specialist_faz_mining_concession_2_on" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_prospectorium_2_on.dds" }
+        	spriteType = { name = "GFX_specialist_tier_specialist_faz_mining_concession_3_off" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_prospectorium_3_off.dds" }
+        	spriteType = { name = "GFX_specialist_tier_specialist_faz_mining_concession_3_on" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_prospectorium_3_on.dds" }
         }
         """) + Lf;
 
@@ -397,8 +411,9 @@ public class AddonBuilderVassalLevelsTests
 
         Assert.Equal(["README.txt", AddonBuilder.VassalPresetsPath, VassalFixture.ValuesFile, VassalFixture.SpecialistValuesFile, AddonBuilder.VassalGroupsPath,
             AddonBuilder.VassalTermsPath, AddonBuilder.VassalMessagesPath, AddonBuilder.VassalPerksPath, AddonBuilder.VassalSpecialistsPath, "descriptor.mod",
-            AddonBuilder.VassalLocalisationPath], output.Files.Select(f => f.Path));
+            AddonBuilder.VassalTiersPath, AddonBuilder.VassalLocalisationPath], output.Files.Select(f => f.Path));
         Assert.Equal(TermsText + Lf, Text(output, AddonBuilder.VassalTermsPath));
+        Assert.Equal(TiersText, Text(output, AddonBuilder.VassalTiersPath));
         Assert.Equal(ConcessionPresetText, Text(output, AddonBuilder.VassalPresetsPath));
         Assert.Equal(RareLevelsText + Lf + ConditionsText + Lf + SpecialistValueText, Text(output, AddonBuilder.VassalGroupsPath));
         Assert.Equal(SpecialistText, Text(output, AddonBuilder.VassalSpecialistsPath));
@@ -411,7 +426,7 @@ public class AddonBuilderVassalLevelsTests
         var specialistGroups = Text(output, VassalFixture.SpecialistValuesFile);
         Assert.Equal(4, Count(specialistGroups, "modifier = { set = 0 agreement_preset = preset_faz_mining_concession } # Faz Addons"));
         Assert.DoesNotContain("specialist_faz_mining_concession", specialistGroups);
-        foreach (var path in new[] { AddonBuilder.VassalTermsPath, AddonBuilder.VassalSpecialistsPath, AddonBuilder.VassalPerksPath, AddonBuilder.VassalMessagesPath })
+        foreach (var path in new[] { AddonBuilder.VassalTermsPath, AddonBuilder.VassalSpecialistsPath, AddonBuilder.VassalPerksPath, AddonBuilder.VassalMessagesPath, AddonBuilder.VassalTiersPath })
             Assert.False(output.Get(path)!.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }));
     }
 
@@ -518,8 +533,17 @@ public class AddonBuilderVassalLevelsTests
 
         Assert.Equal(["README.txt", AddonBuilder.VassalPresetsPath, VassalFixture.ValuesFile, VassalFixture.SpecialistValuesFile, AddonBuilder.VassalGroupsPath,
             AddonBuilder.VassalMessagesPath, AddonBuilder.VassalPerksPath, AddonBuilder.VassalSpecialistsPath, "descriptor.mod",
-            AddonBuilder.VassalLocalisationPath], output.Files.Select(f => f.Path));
+            AddonBuilder.VassalTiersPath, AddonBuilder.VassalLocalisationPath], output.Files.Select(f => f.Path));
         Assert.Equal(HiveValueText, Text(output, AddonBuilder.VassalGroupsPath));
+        // Two Bulwark levels: the sprites of those two levels only.
+        Assert.Equal(MarketFixture.LfText("""
+            spriteTypes = {
+            	spriteType = { name = "GFX_specialist_tier_specialist_faz_hive_ward_1_off" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_bulwark_1_off.dds" }
+            	spriteType = { name = "GFX_specialist_tier_specialist_faz_hive_ward_1_on" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_bulwark_1_on.dds" }
+            	spriteType = { name = "GFX_specialist_tier_specialist_faz_hive_ward_2_off" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_bulwark_2_off.dds" }
+            	spriteType = { name = "GFX_specialist_tier_specialist_faz_hive_ward_2_on" textureFile = "gfx/interface/subjugation/specialist_tiers/specialist_tier_bulwark_2_on.dds" }
+            }
+            """) + Lf, Text(output, AddonBuilder.VassalTiersPath));
         // 2.5 years at 100 loyalty are 300 experience; level I has no perks.
         Assert.Equal(MarketFixture.LfText("""
             specialist_faz_hive_ward = {
@@ -852,7 +876,7 @@ public class AddonBuilderVassalLevelsTests
         var again = Build(settings);
 
         Assert.NotEqual(Techs.ModifiersFromLog, NamedTechs.ModifiersFromLog);
-        Assert.Equal(11, a.Files.Count); // README, descriptor, the two edited values files, presets, groups and values, terms, messages, perks, specialists, localisation
+        Assert.Equal(12, a.Files.Count); // README, descriptor, the two edited values files, presets, groups and values, terms, messages, perks, specialists, tier sprites, localisation
         Assert.Equal(a.Files.Select(f => f.Path), b.Files.Select(f => f.Path));
         for (var i = 0; i < a.Files.Count; i++)
         {
