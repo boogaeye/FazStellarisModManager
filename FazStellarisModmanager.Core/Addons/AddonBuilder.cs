@@ -28,6 +28,7 @@ public static partial class AddonBuilder
     public const string VassalSpecialistsPath = "common/specialist_subject_types/zzzzz_faz_addons_specialists.txt";
     public const string VassalPerksPath = "common/specialist_subject_perks/zzzzz_faz_addons_perks.txt";
     public const string VassalMessagesPath = "common/message_types/zzzzz_faz_addons_messages.txt";
+    public const string VassalTiersPath = "interface/zzzzz_faz_addons_specialist_tiers.gfx";
     const string LocalisationHeader = "l_english:";
 
     // Marks the lines Faz Addons adds to the game's own files.
@@ -274,7 +275,7 @@ public static partial class AddonBuilder
     /// <item>each winning common/agreement_presets file holding a built-in type whose defaults change, likewise (see <see cref="PresetFiles"/>);</item>
     /// <item>the custom groups in <see cref="VassalGroupsPath"/>, followed by the custom types' term values for their bonuses and levels, and the
     /// custom types in <see cref="VassalPresetsPath"/>, in settings order, with numbers only (no @variables);</item>
-    /// <item>the bonuses' hidden term, and the specialists, perks and level-up messages of the custom types with levels (see
+    /// <item>the bonuses' hidden term, and the specialists, perks, level-up messages and level sprites of the custom types with levels (see
     /// <see cref="LevelFiles"/>);</item>
     /// <item>their names, and the tooltip of the values they block, in <see cref="VassalLocalisationPath"/>.</item>
     /// </list>

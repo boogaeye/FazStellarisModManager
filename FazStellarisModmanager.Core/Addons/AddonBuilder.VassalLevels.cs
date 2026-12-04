@@ -61,7 +61,8 @@ public static partial class AddonBuilder
     /// <summary>
     /// The files of the custom types' bonuses and levels, in settings order: <see cref="VassalTermsPath"/> with the hidden term when any type has
     /// bonuses; for the types with levels, their specialist types in <see cref="VassalSpecialistsPath"/>, their perks in
-    /// <see cref="VassalPerksPath"/> (when any level has bonuses) and two level-up messages each in <see cref="VassalMessagesPath"/>.
+    /// <see cref="VassalPerksPath"/> (when any level has bonuses), two level-up messages each in <see cref="VassalMessagesPath"/> and the
+    /// sprites of their levels' boxes in <see cref="VassalTiersPath"/>.
     /// </summary>
     static IEnumerable<(string Path, byte[] Bytes)> LevelFiles(VassalBuild build, TechAddonCatalog techs)
     {
@@ -73,6 +74,23 @@ public static partial class AddonBuilder
         var perks = specialists.Select(t => string.Concat(Perks(t).Select(PerkLine))).Where(p => p.Length > 0).ToList();
         if (perks.Count > 0) yield return (VassalPerksPath, Encoding.UTF8.GetBytes(string.Join(Lf, perks)));
         yield return (VassalMessagesPath, Encoding.UTF8.GetBytes(string.Join(Lf, specialists.SelectMany(t => MessageBlocks(t, t.Levels!)))));
+        yield return (VassalTiersPath, Encoding.UTF8.GetBytes(TierSprites(specialists)));
+    }
+
+    // The engine draws a specialist's level N in the specialist panel with GFX_specialist_tier_<specialist>_N_off (not reached) and _on
+    // (reached), and main perks have no icon of their own, so without these sprites the levels show nothing. Each level of a custom type gets
+    // the game's images of its icon's level N.
+    static string TierSprites(IEnumerable<SubjectType> specialists)
+    {
+        var lines = new List<string> { "spriteTypes = {" };
+        foreach (var t in specialists)
+            for (var level = 1; level <= (t.Levels!.Steps?.Count ?? 0); level++)
+                foreach (var state in new[] { "off", "on" })
+                    lines.Add(Tab + "spriteType = { name = " + Quote + "GFX_specialist_tier_" + VassalValidator.SpecialistKey(t.Key) + "_" + Int(level) + "_" + state
+                        + Quote + " textureFile = " + Quote + "gfx/interface/subjugation/specialist_tiers/specialist_tier_" + t.Levels.Icon + "_" + Int(level)
+                        + "_" + state + ".dds" + Quote + " }");
+        lines.Add("}");
+        return string.Join(Lf, lines) + Lf;
     }
 
     // The bonuses as the game's own hidden term values give them: the subject's always, the overlord's once per subject (owner_modifier) or

@@ -380,3 +380,9 @@ Warnings (never change the build):
 - **Validator:** each new error and warning.
 - **Builder:** an edited term values file with a blocked value that has a `possible`, one without, and `naval_cap_unmodified` with the switch (every other byte the same); a file shipped only for blocks; two types blocking one value; loc; perk names; determinism; the preview part.
 - **Real data:** a custom type copied from Scholarium with the switch and named perks, built against the user's 4.6.1 install.
+
+## Fix (2026-12-04): level sprites
+In game, the levels of a custom specialist didn't show. The engine draws level N of a specialist in the specialist panel with the sprites `GFX_specialist_tier_<specialist>_N_off` (not reached) and `_on` (reached); main perks have no icon of their own, so without those sprites the level boxes are empty. The game defines them for its three specialists in `interface/specialist_subject_tiers.gfx`, and mods that add specialists ship their own (R55 points at the game's Prospectorium images).
+
+- **Building:** `interface/zzzzz_faz_addons_specialist_tiers.gfx` (`VassalTiersPath`, no BOM), written when any custom type has levels: one `spriteTypes` block with, per type in settings order and per level it has, `_off` then `_on`, each pointing at the game's image of the type's icon, `gfx/interface/subjugation/specialist_tiers/specialist_tier_<icon>_N_<off|on>.dds`. Not in the preview.
+- **Risk to check in game:** 10. The level boxes show with the icon's images, the reached ones lit; a type with fewer than 3 levels shows only its levels.
