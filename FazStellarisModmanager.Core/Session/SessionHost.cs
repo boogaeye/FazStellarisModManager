@@ -77,6 +77,7 @@ public sealed class SessionHost : IAsyncDisposable
     int _pendingHandshakes;
     GameSnapshot? _live;
     StreamMode _mode;
+    ResourceSharing _sharing;
     int _liveGeneration; // bumped when the save or the mode changes
     int _sentGeneration; // the generation the last-sent figures describe
     string? _lastLiveSentDate;
@@ -113,6 +114,11 @@ public sealed class SessionHost : IAsyncDisposable
     public StreamMode Mode
     {
         get { lock (_gate) return _mode; }
+    }
+
+    public ResourceSharing Sharing
+    {
+        get { lock (_gate) return _sharing; }
     }
 
     /// <summary>The date of the save last sent to a peer in the current mode (null when nothing has been sent since the mode was set).</summary>
@@ -221,7 +227,30 @@ public sealed class SessionHost : IAsyncDisposable
             _sentGeneration = _liveGeneration;
             _lastLiveSentDate = null;
             _lastLiveSentBytes = 0;
-            var state = StreamModes.StateFor(mode);
+            var state = StreamModes.StateFor(mode, _sharing);
+            foreach (var p in _peers.Values)
+            {
+                Enqueue(p, state);
+                SendLive(p);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Changes how much of the economy the live game view shows: everyone is told the new <see cref="StreamingState"/>, then gets
+    /// the current save again. The last-sent figures start over. Never waits on peers.
+    /// </summary>
+    public void SetResourceSharing(ResourceSharing sharing)
+    {
+        lock (_gate)
+        {
+            if (sharing == _sharing) return;
+            _sharing = sharing;
+            _liveGeneration++;
+            _sentGeneration = _liveGeneration;
+            _lastLiveSentDate = null;
+            _lastLiveSentBytes = 0;
+            var state = StreamModes.StateFor(_mode, sharing);
             foreach (var p in _peers.Values)
             {
                 Enqueue(p, state);
@@ -237,7 +266,7 @@ public sealed class SessionHost : IAsyncDisposable
         if (p.LiveChosen && !live.Players.Any(pl => pl.CountryId == p.LiveCountry)) p.LiveChosen = false;
         if (!p.LiveChosen)
             p.LiveCountry = live.Players.FirstOrDefault(pl => string.Equals(pl.Name, p.Name, StringComparison.OrdinalIgnoreCase))?.CountryId;
-        var view = _mode == StreamMode.Technology ? LiveFilter.TechOnly(live, p.LiveCountry) : LiveFilter.For(live, p.LiveCountry);
+        var view = _mode == StreamMode.Technology ? LiveFilter.TechOnly(live, p.LiveCountry) : LiveFilter.For(live, p.LiveCountry, _sharing);
         Enqueue(p, new LiveSend(new LiveUpdate(view, p.LiveCountry), _liveGeneration));
     }
 
@@ -354,7 +383,7 @@ public sealed class SessionHost : IAsyncDisposable
                     // Queued in the same lock that publishes the peer, so Welcome is always first and any later
                     // target update (queued under this lock too) comes after it. The streaming state precedes any live data.
                     Enqueue(p, new Welcome(p.Id, _hostList, _hostSnapshot, _hostAddons));
-                    Enqueue(p, StreamModes.StateFor(_mode));
+                    Enqueue(p, StreamModes.StateFor(_mode, _sharing));
                     SendLive(p);
                     joined = true;
                 }

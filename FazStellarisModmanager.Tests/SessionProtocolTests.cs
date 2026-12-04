@@ -1,4 +1,5 @@
 using FazStellarisModmanager.Core.Diff;
+using FazStellarisModmanager.Core.Saves;
 using FazStellarisModmanager.Core.Session;
 using FazStellarisModmanager.Tests.TestUtil;
 
@@ -61,7 +62,7 @@ public class SessionProtocolTests
     }
 
     [Fact]
-    public void Protocol_is_version_8() => Assert.Equal(8, SessionProtocol.Version);
+    public void Protocol_is_version_9() => Assert.Equal(9, SessionProtocol.Version);
 
     [Theory]
     [InlineData(false, false, StreamMode.Off, false, false)]
@@ -72,7 +73,28 @@ public class SessionProtocolTests
     {
         Assert.Equal(mode, StreamModes.For(liveGame, technology));
         Assert.Equal(mode, StreamModes.For(new FazStellarisModmanager.Core.AppSettings(StreamLiveGame: liveGame, StreamTechnology: technology)));
-        Assert.Equal(new StreamingState(stateLive, stateTech), StreamModes.StateFor(mode));
+        Assert.Equal(new StreamingState(stateLive, stateTech), StreamModes.StateFor(mode, ResourceSharing.Off));
+    }
+
+    [Theory]
+    [InlineData(StreamMode.LiveGame, ResourceSharing.Own, true, true, true, false)]
+    [InlineData(StreamMode.LiveGame, ResourceSharing.Everyone, true, true, true, true)]
+    [InlineData(StreamMode.LiveGame, ResourceSharing.Off, true, true, false, false)]
+    [InlineData(StreamMode.Technology, ResourceSharing.Everyone, false, true, false, false)]
+    [InlineData(StreamMode.Off, ResourceSharing.Own, false, false, false, false)]
+    public void Resources_are_shared_only_with_the_live_game(StreamMode mode, ResourceSharing sharing, bool live, bool tech, bool resources, bool everyone) =>
+        Assert.Equal(new StreamingState(live, tech, resources, everyone), StreamModes.StateFor(mode, sharing));
+
+    [Theory]
+    [InlineData(false, false, ResourceSharing.Off)]
+    [InlineData(false, true, ResourceSharing.Off)]
+    [InlineData(true, false, ResourceSharing.Own)]
+    [InlineData(true, true, ResourceSharing.Everyone)]
+    public void Sharing_follows_the_two_switches(bool resources, bool everyone, ResourceSharing expected)
+    {
+        Assert.Equal(expected, StreamModes.SharingFor(resources, everyone));
+        Assert.Equal(expected, StreamModes.SharingFor(new FazStellarisModmanager.Core.AppSettings(StreamResources: resources, StreamResourcesEveryone: everyone)));
+        Assert.Equal(ResourceSharing.Own, StreamModes.SharingFor(new FazStellarisModmanager.Core.AppSettings()));
     }
 
     [Fact]

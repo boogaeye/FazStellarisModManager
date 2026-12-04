@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using FazStellarisModmanager.Core.Addons;
 using FazStellarisModmanager.Core.Diff;
 using FazStellarisModmanager.Core.Lists;
+using FazStellarisModmanager.Core.Saves;
 using FazStellarisModmanager.Core.Snapshots;
 
 namespace FazStellarisModmanager.Core.Session;
@@ -54,8 +55,11 @@ public sealed record LiveUpdate(FazStellarisModmanager.Core.Saves.GameSnapshot S
 /// <summary>Client to host: I play this country in the save.</summary>
 public sealed record LiveViewAs(int CountryId) : SessionMessage;
 
-/// <summary>Host to clients, on joining and whenever it changes: what the host streams (effective values, see <see cref="StreamModes.StateFor"/>).</summary>
-public sealed record StreamingState(bool LiveGame, bool Technology) : SessionMessage;
+/// <summary>
+/// Host to clients, on joining and whenever it changes: what the host streams (effective values, see <see cref="StreamModes.StateFor"/>).
+/// Resources: each player gets their own stockpiles and budget (live game only); EveryoneResources: everyone's stockpiles too.
+/// </summary>
+public sealed record StreamingState(bool LiveGame, bool Technology, bool Resources = false, bool EveryoneResources = false) : SessionMessage;
 
 /// <summary>What the host streams from its saves: nothing, each player's own techs, or the live game (which includes the techs).</summary>
 public enum StreamMode { Off, Technology, LiveGame }
@@ -68,8 +72,18 @@ public static class StreamModes
 
     public static StreamMode For(AppSettings settings) => For(settings.StreamLiveGame, settings.StreamTechnology);
 
-    /// <summary>The toggles as players see them: technology is on whenever the live game is.</summary>
-    public static StreamingState StateFor(StreamMode mode) => new(mode == StreamMode.LiveGame, mode != StreamMode.Off);
+    /// <summary>The effective resource sharing of the host's two switches: off, the viewer's own, or everyone's.</summary>
+    public static ResourceSharing SharingFor(bool resources, bool everyone) =>
+        !resources ? ResourceSharing.Off : everyone ? ResourceSharing.Everyone : ResourceSharing.Own;
+
+    public static ResourceSharing SharingFor(AppSettings settings) => SharingFor(settings.StreamResources, settings.StreamResourcesEveryone);
+
+    /// <summary>The toggles as players see them: technology is on whenever the live game is; resources only with the live game.</summary>
+    public static StreamingState StateFor(StreamMode mode, ResourceSharing sharing)
+    {
+        var resources = mode == StreamMode.LiveGame && sharing != ResourceSharing.Off;
+        return new(mode == StreamMode.LiveGame, mode != StreamMode.Off, resources, resources && sharing == ResourceSharing.Everyone);
+    }
 }
 
 public enum PlayerStatus { Waiting, Busy, Ready, Mismatch, Unreliable }
