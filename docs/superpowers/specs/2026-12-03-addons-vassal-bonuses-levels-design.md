@@ -109,7 +109,11 @@ public sealed record TypeEdit(string Type, IReadOnlyList<GroupRange> Contributio
 public sealed record LevelRanges(int Level, IReadOnlyList<GroupRange> Contribution);   // Level 2 or 3; Default ignored
 ```
 - **Equality and hashing:** by value, lists in order, as for the existing records. `AddonSettingsStore` drops nulls on load.
-- **Allowed groups:** the groups in `Contribution` (level I) are the allowed groups at every level. A level entry for a group that level I doesn't allow is an error.
+- **Allowed groups:** the groups in `Contribution` (level I) are the allowed groups at every level. A level entry for a group that level I doesn't allow is an error. This applies to custom types only.
+- **TypeEdit levels** (base-game specialists):
+  - A level with no explicit entry keeps the game's own range at that level, and no line is written for it.
+  - A level entry may exist without a level-I entry for that group; the game's level-I range then stays.
+  - The effective range of an edited group at level N is the edit's entry for N, else the game's range at N.
 - **Effective range of a group at level N:** the nearest explicit entry at or below N, with level I's `Contribution` as the base.
 - **Keys derived from a type key** `preset_faz_<slug>`:
   - specialist `specialist_faz_<slug>`;
@@ -125,7 +129,7 @@ public sealed record LevelRanges(int Level, IReadOnlyList<GroupRange> Contributi
 - **`VassalPresetInfo.Specialist`:** the preset's `specialist_type` term value; null for `specialist_none`, missing or unknown values. The specialist key is the value's `activate_effect.convert_to_specialist` when present, else the value key.
 - **`GroupInfo.RangeFor(preset, level)`** (level 1–3; the existing `RangeFor(preset)` = level 1):
   - level 1: the modifiers that count today (only `agreement_preset` conditions);
-  - level N ≥ 2: also the modifiers whose conditions are `agreement_preset` (or an OR of them) plus `has_active_specialization = <any>` and `specialist_tier = N`. Apply in file order; last matching set wins.
+  - level N ≥ 2: also the modifiers whose conditions are `agreement_preset` (or an OR of them), optionally `has_active_specialization = <any>`, and a tier condition. The tier condition is either `specialist_tier = N` or an `OR` whose entries are all `specialist_tier = n` and include N. The game uses the OR form for Prospectorium's Strategic minimum: `OR = { specialist_tier = 2 specialist_tier = 3 }`. Apply in file order; last matching set wins.
   - `Tiered` stays true when any tier modifier exists for the preset. Other condition shapes are ignored, as today.
 - **Ethics and modifiers** come from `TechAddonCatalog` (`Ethics`, `FindEthic`, `Modifiers`, `FindModifier`), so the validator and builder take it too. `AddonCatalogs` already holds both catalogs.
 - **The three specialist sprites** (`GFX_diplomacy_specialist_subject_{bulwark,scholarium,prospectorium}` and `_large`) must resolve in `Sprites`, or the icon is an error.
@@ -153,7 +157,7 @@ Errors leave the custom type out, as today. They depend only on files and settin
 **Warnings** never change the build:
 - an unknown modifier, or one that may not apply to an empire, worded as in `TechValidator` and depending on the modifier list's source;
 - a bonus value of 0;
-- the starting value outside a later level's effective range: "At level N the starting value X is outside the allowed range.";
+- the starting value outside a later level's effective range: "At level N the starting value X is outside the allowed range." For a TypeEdit, this applies to groups with a level-I entry: its Default against the edit's effective range at each later level.
 - levels on with no level bonuses at all.
 
 ## Building (`AddonBuilder`)
@@ -211,7 +215,7 @@ For each buildable custom type:
   `modifier = { set = X agreement_preset = <preset> has_active_specialization = <specialist> specialist_tier = N } # Faz Addons`
   - Every level ≥ 2 gets a line, even when it equals the previous one, so it doesn't matter whether `specialist_tier` means "exactly" or "at least".
   - Groups level I doesn't allow stay `set = 0` at every level (one line, as today).
-  - **TypeEdit with Levels** (base-game specialists): after the edit's level-1 line, the same tier lines for its levels, using the preset's real specialist key.
+  - **TypeEdit with Levels** (base-game specialists): one tier line per explicit `LevelRanges` entry, using the preset's real specialist key, written after the edit's level-1 line for that group. When the edit has no level-1 line for the group, the tier lines are appended at the end of the block, where they still win at their level.
 - **Localisation** (the existing vassal loc file):
   - `faz_subject_conditions: "Conditions"`, and per type `faz_conditions_<slug>: "<Name> Conditions"` and `faz_conditions_<slug>_text: "$MODIFIER$"`.
   - **Specialists:**
