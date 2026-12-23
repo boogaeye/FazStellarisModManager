@@ -1,5 +1,6 @@
 @page "/"
 @implements IAsyncDisposable
+@using FazStellarisModmanager.Services
 @inject IJSRuntime JS
 @inject ModManagerService Manager
 @inject ModIconCache Icons
@@ -109,6 +110,10 @@
                 @if (workshopId is not null)
                 {
                     <a class="button small" href="steam://url/CommunityFilePage/@workshopId" target="_blank" title="Open on the Steam Workshop">Workshop ↗</a>
+                }
+                @if (mod is not null)
+                {
+                    <button class="small" title="Open this mod's folder" aria-label="Open this mod's folder" @onclick="() => OpenFolder(mod)">📂</button>
                 }
                 <button class="small danger" title="Remove from list" @onclick="() => Remove(e)">✕</button>
             </li>
@@ -379,6 +384,11 @@
         current.RemoveAt(index);
         posVersion++;
         ScheduleConflicts();
+    }
+
+    void OpenFolder(InstalledMod mod)
+    {
+        if (Explorer.Open(mod.ContentPath) is { } problem) (status, error) = (problem, true);
     }
 
     void AddMods(IReadOnlyList<InstalledMod> mods)

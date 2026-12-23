@@ -1,6 +1,7 @@
 @page "/settings"
 @inject ModManagerService Manager
 @inject UpdateService Updates
+@using FazStellarisModmanager.Services
 @implements IDisposable
 
 <h1>Settings</h1>
@@ -21,11 +22,12 @@
     <div><button class="primary" @onclick="Save">Save</button></div>
 </div>
 
-<p class="status">
-    Game: @(detected.GameDir ?? "not found")<br />
-    Workshop: @(detected.WorkshopDir ?? "-")<br />
-    App data: @Manager.Paths.Root
-</p>
+<div class="status paths">
+    @PathLine("Game", detected.GameDir)
+    @PathLine("Workshop", detected.WorkshopDir)
+    @PathLine("Documents", detected.UserDir)
+    @PathLine("App data", Manager.Paths.Root)
+</div>
 @if (message is not null)
 {
     <p class="status @(error ? "error" : "")">@message</p>
@@ -72,6 +74,25 @@
         {
             (error, message) = (true, ex.Message);
         }
+    }
+
+    RenderFragment PathLine(string label, string? path) =>
+        @<div>
+            <span>@label:</span>
+            @if (path is null)
+            {
+                <span>not found</span>
+            }
+            else
+            {
+                <button type="button" class="link" title="Open this folder" @onclick="() => Open(path)">@path</button>
+            }
+        </div>;
+
+    void Open(string path)
+    {
+        message = Explorer.Open(path);
+        error = message is not null;
     }
 
     static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
