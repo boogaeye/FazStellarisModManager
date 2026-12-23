@@ -91,7 +91,7 @@ public enum PlayerStatus { Waiting, Busy, Ready, Mismatch, Unreliable }
 /// <summary>One roster row. Summary compares the player with the host (null for the host and before the first snapshot).</summary>
 public sealed record PlayerInfo(string Id, string Name, bool IsHost, PlayerStatus Status, DiffSummary? Summary, string? Activity);
 
-/// <summary>Counts from a <see cref="DiffResult"/>, small enough to broadcast to everyone.</summary>
+/// <summary>Counts from a <see cref="DiffResult"/>, small enough to broadcast to everyone. DlcDiffs is for information and is not in the text.</summary>
 public sealed record DiffSummary(bool GameVersionMatches, int BaseFileDiffs, int DlcDiffs, int Missing, int Extra, int Different, int OutOfOrder)
 {
     public static DiffSummary From(DiffResult d) => new(
@@ -108,7 +108,6 @@ public sealed record DiffSummary(bool GameVersionMatches, int BaseFileDiffs, int
         var parts = new List<string>();
         if (!GameVersionMatches) parts.Add("game version differs");
         if (BaseFileDiffs > 0) parts.Add($"{BaseFileDiffs} base game file(s) differ");
-        if (DlcDiffs > 0) parts.Add($"{DlcDiffs} DLC difference(s)");
         if (Missing > 0) parts.Add($"{Missing} missing");
         if (Different > 0) parts.Add($"{Different} different");
         if (Extra > 0) parts.Add($"{Extra} extra");

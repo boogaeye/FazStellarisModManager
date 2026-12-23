@@ -77,7 +77,6 @@ public static class SessionView
         if (s.Different > 0) parts.Add($"{s.Different} different");
         if (s.Extra > 0) parts.Add($"{s.Extra} extra");
         if (s.OutOfOrder > 0) parts.Add("load order");
-        if (s.DlcDiffs > 0) parts.Add($"{s.DlcDiffs} DLC");
         if (s.BaseFileDiffs > 0) parts.Add($"{s.BaseFileDiffs} base files");
         return parts.Count == 0 ? "matches" : string.Join(" · ", parts);
     }

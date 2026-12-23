@@ -52,7 +52,7 @@
 }
 @if (Kind is null or "dlc")
 {
-    @Section("DLC differences", "k-dlc", Diff.Dlcs.Where(d => d.Status != UnitStatus.Ok).ToList())
+    @Section("DLC differences (for information)", "k-dlc", Diff.Dlcs.Where(d => d.Status != UnitStatus.Ok).ToList())
 }
 
 @code {

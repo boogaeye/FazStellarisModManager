@@ -578,7 +578,7 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .cmp-card .diff-group h3 { display: flex; align-items: center; gap: .45rem; font-size: .88rem; font-weight: 600; margin: 14px 0 6px; }
 .cmp-card .diff-group h3::before { content: ""; width: 8px; height: 8px; border-radius: 2px; flex: none; background: var(--muted); }
 .cmp-card .k-missing h3::before { background: var(--danger); }
-.cmp-card .k-different h3::before, .cmp-card .k-dlc h3::before { background: var(--warn); }
+.cmp-card .k-different h3::before { background: var(--warn); }
 .cmp-card .k-extra h3::before, .cmp-card .k-order h3::before { background: var(--accent); }
 .cmp-card .diff-group > ul { list-style: none; padding: 0; margin: 0; }
 .cmp-card .diff-group > ul > li { padding: 5px 8px; border-radius: 6px; }

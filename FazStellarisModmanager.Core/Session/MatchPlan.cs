@@ -22,9 +22,10 @@ public sealed record MatchPlan(
     List<UnitDiff> NeedsDlc,
     List<UnitDiff> SwitchedToWorkshop)
 {
+    /// <summary>NeedsDlc is for information and does not count, as in <see cref="DiffResult.IsMatch"/>.</summary>
     public bool IsComplete =>
         NeedsWorkshopInstall.Count == 0 && NeedsManualInstall.Count == 0 && NeedsWorkshopUpdate.Count == 0
-        && NeedsWorkshopSwitch.Count == 0 && DiffersLocally.Count == 0 && NeedsDlc.Count == 0;
+        && NeedsWorkshopSwitch.Count == 0 && DiffersLocally.Count == 0;
 
     /// <summary>
     /// The host list restricted to mods installed here (in the host order, pointing at this machine descriptors),

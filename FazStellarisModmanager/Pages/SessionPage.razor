@@ -291,7 +291,7 @@
                         }
                         @if (plan.NeedsDlc.Count > 0)
                         {
-                            <p class="status error">DLC the host uses that you don't have enabled or own:</p>
+                            <p class="status">For information, DLC the host uses that you don't have enabled or own:</p>
                             <ul>@foreach (var u in plan.NeedsDlc) { <li>@u.Name</li> }</ul>
                         }
                     </div>
@@ -627,15 +627,15 @@
                 @Tile("different", "different", sum.Different, "warn")
                 @Tile("extra", "extra", sum.Extra, "")
                 @Tile("order", "order", sum.OutOfOrder, "")
-                @Tile("dlc", "DLC", sum.DlcDiffs, "warn")
+                @Tile("dlc", "DLC", sum.DlcDiffs, "", "DLC differences, for information: they don't count against a match")
             </div>
             <DiffView Diff="diff" Who="@who" Kind="@kind" />
         </div>;
     }
 
-    RenderFragment Tile(string key, string label, int count, string tone) =>
+    RenderFragment Tile(string key, string label, int count, string tone, string tip = "Show only these") =>
         @<button class="tile @(kind == key ? "on" : "")" disabled="@(count == 0 && kind != key)"
-                 title="@(kind == key ? "Show every difference" : "Show only these")" @onclick="() => ToggleKind(key)">
+                 title="@(kind == key ? "Show every difference" : tip)" @onclick="() => ToggleKind(key)">
             <b class="@(count > 0 ? tone : "")">@count</b>
             <span>@label</span>
         </button>;

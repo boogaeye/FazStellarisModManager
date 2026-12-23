@@ -84,9 +84,18 @@ public class SessionViewTests
     [Fact]
     public void Short_lists_every_difference_most_important_first()
     {
-        Assert.Equal("game version · 1 missing · 2 different · 3 extra · load order · 4 DLC · 5 base files",
+        Assert.Equal("game version · 1 missing · 2 different · 3 extra · load order · 5 base files",
             SessionView.Short(new DiffSummary(false, 5, 4, 1, 3, 2, 7)));
         Assert.Equal("matches", SessionView.Short(new DiffSummary(true, 0, 0, 0, 0, 0, 0)));
+    }
+
+    [Fact]
+    public void Dlc_differences_alone_read_as_a_match()
+    {
+        var onlyDlc = new DiffSummary(true, 0, 4, 0, 0, 0, 0);
+
+        Assert.Equal("matches", SessionView.Short(onlyDlc));
+        Assert.Equal("matches", onlyDlc.ToString());
     }
 
     [Theory]

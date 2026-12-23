@@ -44,8 +44,8 @@ public sealed record DiffResult(string TargetGameVersion, string MineGameVersion
     public bool GameVersionMatches => TargetGameVersion == MineGameVersion;
     public bool OrderMatches => !Mods.Any(m => m.OutOfOrder);
 
-    public bool IsMatch => GameVersionMatches && BaseFiles.IsEmpty && OrderMatches
-        && Dlcs.All(d => d.Status == UnitStatus.Ok) && Mods.All(m => m.Status == UnitStatus.Ok);
+    /// <summary>DLC is not part of it: the host's DLC counts for everyone in a multiplayer game, so <see cref="Dlcs"/> is for information.</summary>
+    public bool IsMatch => GameVersionMatches && BaseFiles.IsEmpty && OrderMatches && Mods.All(m => m.Status == UnitStatus.Ok);
 }
 
 public static class ModDiffer
@@ -91,7 +91,7 @@ public static class ModDiffer
                 continue;
             }
             var y = p.Mine;
-            var files = DiffFiles(x.Files, y.Files);
+            var files = mods ? DiffFiles(Counted(x.Files), Counted(y.Files)) : DiffFiles(x.Files, y.Files);
             result.Add(new UnitDiff(x.Key, x.Name, x.RemoteId,
                 files.IsEmpty ? UnitStatus.Ok : UnitStatus.ContentMismatch,
                 x.LoadOrder, y.LoadOrder, outOfOrder.Contains(x.Key), x.Version, y.Version,
@@ -103,6 +103,9 @@ public static class ModDiffer
                 y.Key, MatchKind.Key, false, y.Name));
         return result;
     }
+
+    // Filtered here as well as in the scan: a player on an older version still sends the ignored files.
+    static List<ModFile> Counted(List<ModFile> files) => files.Where(f => !IgnoredPaths.IsIgnored(f.Path)).ToList();
 
     // Same Workshop item on both sides, but exactly one side uses the ugc_<id>.mod Workshop descriptor.
     static bool IsLocalCopyOfWorkshop(ModSnapshot x, ModSnapshot y) =>
