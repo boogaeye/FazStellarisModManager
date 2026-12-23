@@ -4,7 +4,7 @@
             <h2>Mods that run code</h2>
             <button class="small" title="Close" @onclick="Close">✕</button>
         </div>
-        <p class="status error">These mods contain a program (a .dll file), not only game script. It runs inside Stellaris with your rights on this PC and can do anything you can do. Tick a mod only if you trust where it came from.</p>
+        <p class="status error">These mods contain a program (a .dll file or C# code), not only game script. It runs inside Stellaris with your rights on this PC and can do anything you can do. Tick a mod only if you trust where it came from.</p>
         <p class="muted">A mod you leave unticked stays in your list but is kept out of the game, script included, until you approve it. You are asked again whenever a mod's file changes.</p>
         <div class="native-list">
             @foreach (var s in Mods)
@@ -41,7 +41,7 @@
         downOnBackdrop = false;
     }
 
-    /// <summary>The list's mods whose code waits for approval (each with a readable mod.json and a hashed dll).</summary>
+    /// <summary>The list's mods whose code waits for approval (each with a readable mod.json and a hashed code file).</summary>
     [Parameter, EditorRequired] public IReadOnlyList<NativeModStatus> Mods { get; set; } = [];
     /// <summary>The mods the user ticked (possibly none); the caller records the approvals and goes on with Apply.</summary>
     [Parameter] public EventCallback<IReadOnlyList<NativeModStatus>> OnConfirm { get; set; }

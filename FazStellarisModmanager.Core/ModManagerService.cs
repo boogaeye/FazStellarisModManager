@@ -78,7 +78,7 @@ public sealed class ModManagerService
     {
         var add = accepted
             .Where(s => s is { Status: NativeStatus.NeedsApproval, Info: { Manifest: not null, Sha256: not null } })
-            .Select(s => new NativeApproval(s.Entry.DescriptorRel, s.Info!.Manifest!.Dll, s.Info.Sha256!))
+            .Select(s => new NativeApproval(s.Entry.DescriptorRel, s.Info!.Manifest!.CodeFile, s.Info.Sha256!))
             .ToList();
         lock (_gate) NativeApprovals.Approve(Resolve().UserDir, add);
     }

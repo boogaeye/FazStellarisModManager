@@ -35,6 +35,49 @@ public class NativeModTests
     // ---- manifest ----
 
     [Fact]
+    public void Assembly_is_accepted_in_place_of_dll()
+    {
+        var m = NativeManifest.Parse("""{"id":"cs","name":"Cs","assembly":"Cs.dll"}""");
+        Assert.True(m.IsManaged);
+        Assert.Equal("Cs.dll", m.CodeFile);
+        Assert.Null(m.Dll);
+    }
+
+    [Fact]
+    public void Dll_and_assembly_together_are_refused() =>
+        Assert.Equal("mod.json must have \"dll\" or \"assembly\", not both",
+            Assert.Throws<InvalidDataException>(() => NativeManifest.Parse("""{"id":"a","name":"A","dll":"a.dll","assembly":"b.dll"}""")).Message);
+
+    [Fact]
+    public void Neither_is_refused() =>
+        Assert.Equal("mod.json has no \"dll\" or \"assembly\"",
+            Assert.Throws<InvalidDataException>(() => NativeManifest.Parse("""{"id":"a","name":"A"}""")).Message);
+
+    [Theory]
+    [InlineData("""{"id":"a","name":"N","assembly":"..\x.dll"}""")]
+    [InlineData("""{"id":"a","name":"N","assembly":"x.exe"}""")]
+    [InlineData("""{"id":"a","name":"N","assembly":""}""")]
+    public void Assembly_follows_the_same_file_name_rule_as_dll(string json) =>
+        Assert.Throws<InvalidDataException>(() => NativeManifest.Parse(json));
+
+    [Fact]
+    public void Info_of_an_assembly_mod_hashes_the_assembly()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "snl-asm-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "native"));
+            File.WriteAllText(Path.Combine(dir, "native", "mod.json"), """{"id":"cs","name":"Cs","assembly":"Cs.dll"}""");
+            var file = Path.Combine(dir, "native", "Cs.dll");
+            File.WriteAllText(file, "managed");
+            var info = NativeInfo.Read(dir)!;
+            Assert.True(info.IsUsable);
+            Assert.Equal(NativeApprovals.Sha256Of(file), info.Sha256);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Manifest_reads_all_fields()
     {
         var m = NativeManifest.Parse("""{"id":"a_1","name":"N","dll":"x.dll","version":"2","author":"me","description":"d","load_after":["A"],"load_before":["B","C"]}""");
@@ -368,7 +411,7 @@ public class NativeModTests
     static InstalledMod Mod(string name, string[]? after = null, string[]? before = null) =>
         new($"local:{name}.mod", name, $"mod/{name}.mod", null, null, null, "", ModSource.Local, [],
             Native: after is null && before is null ? null
-                : new NativeInfo(new NativeManifest("x", name, "x.dll", null, null, null, after ?? [], before ?? []), null, null, null, false));
+                : new NativeInfo(new NativeManifest("x", name, "x.dll", null, null, null, null, after ?? [], before ?? []), null, null, null, false));
 
     static List<ModListEntry> Entries(params string[] names) =>
         names.Select(n => new ModListEntry($"local:{n}.mod", n, $"mod/{n}.mod", null)).ToList();

@@ -85,7 +85,7 @@
                 @if (mod?.Native is { } native)
                 {
                     var (nativeStatus, nativeReason) = NativeCheck.StatusOf(mod, approvals, userDirIsDefault);
-                    <span class="badge native" title="This mod carries a program (@(native.Manifest?.Dll ?? "a dll")) that the Stellaris Native Loader runs inside the game.">Native</span>
+                    <span class="badge native" title="This mod carries a program (@(native.Manifest is null ? "a dll" : native.Manifest.IsManaged ? "C# code, " + native.Manifest.CodeFile : native.Manifest.CodeFile)) that the Stellaris Native Loader runs inside the game.">Native</span>
                     <span class="badge" title="Program code">code</span>
                     @if (native.HasContent)
                     {
