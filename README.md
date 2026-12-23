@@ -5,7 +5,8 @@ A Windows desktop mod manager for **Stellaris**, built for playing multiplayer w
 ## Features
 
 - **Mod lists:** save named lists in load order, import the current `dlc_load.json`, apply a list, and launch the game directly. Every write to `dlc_load.json` is backed up first.
-- **Multiplayer sync:** one player hosts a session over direct IP (TCP) and the others join. Everyone sees which mods they are missing, have extra, or have in a different version or order than the host. **Match host** fixes the difference.
+- **Install from a zip:** drop a mod's `.zip` on the window. A new mod installs at once; if you already have it, the app asks first and puts the old copy in the Recycle Bin. It never replaces a copy you develop: a git repository, or a mod whose `.mod` file points outside the Stellaris mod folder.
+- **Multiplayer sync:** one player hosts a session over direct IP (TCP) and the others join. Everyone sees which mods they are missing, have extra, or have in a different version or order than the host. **Match host** fixes the difference, and asks you to approve the host's native mods first. DLC, git files and folders starting with "." are not counted as differences.
 - **Tech tree:**
   - every technology of a mod list, after the game's override rules, with icons;
   - what each tech unlocks;
@@ -34,6 +35,10 @@ dotnet test FazStellarisModmanager.Tests
 ```
 
 The game folder and the Stellaris user folder (`Documents\Paradox Interactive\Stellaris`) are detected automatically. You can override them in **Settings**. App data (mod lists, backups, caches, research progress) lives in `%AppData%\FazStellarisModmanager`.
+
+## Developer mode
+
+For building native mods (mods with code for the Stellaris Native Loader). Turn it on in **Settings** and **Apply** stops asking you to approve them, and the game stops checking them, so a rebuilt mod runs at once. It ends when you switch it off or close the manager. While it is on, every native mod in your list runs unchecked. **Match host** still asks.
 
 ## Installing
 
