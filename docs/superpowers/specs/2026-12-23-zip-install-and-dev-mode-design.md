@@ -1,6 +1,6 @@
 # Zip install, folder buttons, fairer session differences and developer mode
 
-Date: 2026-12-23. Status: waiting for approval.
+Date: 2026-12-23. Status: approved.
 
 Six small changes to the manager. "My call" marks what the user did not decide; everything else is theirs.
 
@@ -30,9 +30,11 @@ Six small changes to the manager. "My call" marks what the user did not decide; 
   - otherwise a folder with its own `descriptor.mod`; the folder's name is used;
   - otherwise a `descriptor.mod` at the top of the zip; the zip's name is used.
 - Anything else in the zip (README, loader files for the game folder) is not installed, and the result says how many files were left.
-- **Written to** `<user folder>/mod/<name>/` plus `<name>.mod`. The outer descriptor's `path` is always rewritten to `mod/<name>`, because a friend's zip can hold a path from their PC. Entries that point outside the mod's folder make the whole zip refused.
+- **Written to** `<user folder>/mod/<name>/` plus `<name>.mod`, each keeping the name it has in the zip. The outer descriptor's `path` is always rewritten to `mod/<name>`, because a friend's zip can hold a path from their PC. Entries that point outside the mod's folder make the whole zip refused.
 - **New mods install at once.** If any mod is already installed, a window lists what the zip holds, marks what would be replaced, and lets the user untick mods.
 - **Replacing** (my call): the new copy is unpacked completely first, then swapped in, so a failure leaves the old one working. The old folder goes to the Recycle Bin. A folder that holds a `.git` is never replaced, because that would throw away someone's repository; the message says so.
+- A mod whose descriptor points outside the Stellaris `mod` folder is never replaced either: that is a developer's own copy (the user's SlumberingAncients points at its source folder).
+- `ugc_…` descriptors (Workshop) and Faz Addons in a zip are skipped with a note, and files inside "." folders are not unpacked (my calls).
 - **Afterwards:** the library is refreshed and the result line has an **Add to my list** button (my call: installing does not change the list by itself). In a session the mods are rescanned, as after a Workshop update.
 - A mod with code is not approved by installing it. The usual approval still applies.
 - If Windows refuses the write, the message names the folder and the reason.
