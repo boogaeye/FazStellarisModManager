@@ -3,8 +3,8 @@ using FazStellarisModmanager.Core.Lists;
 
 namespace FazStellarisModmanager.Core.Install;
 
-/// <summary>A mod of a dropped zip and what installing it would do; <see cref="Reason"/> says why a <see cref="InstallState.Kept"/> one can't be.</summary>
-public sealed record ZipChoice(ZipContents Zip, ZipMod Mod, InstallState State, string? Reason);
+/// <summary>A mod of a dropped zip and what installing it would do; see <see cref="InstallPlan"/> for the other three.</summary>
+public sealed record ZipChoice(ZipContents Zip, ZipMod Mod, InstallState State, string? Reason, string? Replaces = null);
 
 /// <summary>
 /// Installs mods from zips dropped on the window. New mods go in at once; when a copy is already installed, <see cref="Asking"/> holds what
@@ -18,6 +18,7 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
 
     // What the drop being asked about had to say besides its mods; shown with the result.
     List<string> _problems = [], _notes = [];
+    string? _codeNote; // about the installed mods whose code is not approved
 
     /// <summary>The mods to choose from, or null when nothing is being asked.</summary>
     public IReadOnlyList<ZipChoice>? Asking { get; private set; }
@@ -39,7 +40,17 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
     /// <summary>Runs after an install, before <see cref="Changed"/>: to drop what is cached about mod files.</summary>
     public Action? AfterInstall { get; init; }
 
+    /// <summary>Whether Apply approves code without asking (developer mode), so that the messages say so.</summary>
+    public Func<bool>? ApprovesCode { get; init; }
+
     public event Action? Changed;
+
+    /// <summary>At start: undoes what an install left when the manager was closed or crashed in the middle of it. Never throws.</summary>
+    public void CleanUp()
+    {
+        try { ZipInstaller.CleanUp(manager.Resolve().UserDir); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException) { }
+    }
 
     /// <summary>Installs the new mods of these files, or asks first when one of them is installed already. Never throws.</summary>
     public async Task DropAsync(IReadOnlyList<string> paths)
@@ -51,7 +62,7 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
             return;
         }
         var zips = paths.Where(p => p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(p)).ToList();
-        (_problems, _notes, Installed) = ([], [], []);
+        (_problems, _notes, _codeNote, Installed) = ([], [], null, []);
         if (zips.Count < paths.Count) _problems.Add("Only .zip files can be installed.");
         if (zips.Count == 0)
         {
@@ -69,7 +80,7 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
             Say(e.Message, true);
             return;
         }
-        if (found.Any(c => c.State == InstallState.Replaces))
+        if (found.Any(c => c.State == InstallState.Replaces || c is { State: InstallState.New, Reason: not null }))
         {
             (IsBusy, Asking) = (false, found);
             Changed?.Invoke();
@@ -107,13 +118,14 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
         ModListEditor.AddRange(list.Mods, added);
         list.Touch();
         ListVersion++;
-        Say($"Added {Names(added.Select(m => m.Name).ToList())} to your list. Click Apply on the Mods tab to use {(added.Count == 1 ? "it" : "them")}.", false);
+        Say($"Added {Names(added.Select(m => m.Name).ToList())} to your list. Click Apply on the Mods tab to use {(added.Count == 1 ? "it" : "them")}.{(_codeNote is null ? "" : " " + _codeNote)}", false);
     }
 
     // Reads the zips and compares their mods with what is installed.
     List<ZipChoice> Look(List<string> zips)
     {
         var userDir = manager.Resolve().UserDir;
+        var library = ModLibrary.Scan(userDir);
         var found = new List<ZipChoice>();
         var others = 0;
         foreach (var path in zips)
@@ -122,18 +134,15 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
             try
             {
                 var zip = ModZip.Read(path);
-                foreach (var mod in zip.Mods)
+                // All of them before any is taken: a zip that is refused is refused whole.
+                var plans = zip.Mods.Select(m => ZipInstaller.PlanFor(m, userDir, library)).ToList();
+                foreach (var (state, mod, reason, replaces) in plans)
                 {
-                    var twin = found.FirstOrDefault(c => Same(c.Mod.File, mod.File) || Same(c.Mod.Folder, mod.Folder));
-                    if (twin is not null)
-                    {
-                        _notes.Add($"{mod.Name} from {zipName}: it is in {Path.GetFileName(twin.Zip.ZipPath)} too.");
-                        continue;
-                    }
-                    var (state, reason) = ZipInstaller.StateOf(mod, userDir);
-                    found.Add(new ZipChoice(zip, mod, state, reason));
+                    var twin = found.FirstOrDefault(c => Same(c.Mod.File, mod.File) || Same(c.Mod.Folder, mod.Folder) || Same(c.Mod.Name.Trim(), mod.Name.Trim()));
+                    if (twin is not null) _notes.Add($"{mod.Name} from {zipName}: it is in {Path.GetFileName(twin.Zip.ZipPath)} too.");
+                    else found.Add(new ZipChoice(zip, mod, state, reason, replaces));
                 }
-                _notes.AddRange(zip.Skipped.Select(s => $"Not installed: {s}."));
+                if (zip.Skipped.Count > 0) _notes.Add($"Not installed: {Names(zip.Skipped)}.");
                 others += zip.OtherFiles;
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -155,13 +164,16 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
             var userDir = manager.Resolve().UserDir;
             await Task.Run(() =>
             {
-                foreach (var c in choices) InstallOne(c, userDir, done);
+                // Read once more (the question may have been open for a while), but not for each mod: that can take seconds.
+                var library = ModLibrary.Scan(userDir);
+                foreach (var c in choices) InstallOne(c, userDir, library, done);
             });
             if (done.Count > 0)
             {
                 var library = await manager.RefreshLibraryAsync();
                 Installed = done.Select(c => library.FirstOrDefault(m => Same(m.DescriptorRel, $"mod/{c.Mod.File}.mod"))).OfType<InstalledMod>().ToList();
                 AfterInstall?.Invoke();
+                CheckInstalled(library);
             }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { _problems.Add(Sentence(e.Message)); }
@@ -170,11 +182,27 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
         Say(Result(done), done.Count == 0 || _problems.Count > 0);
     }
 
-    void InstallOne(ZipChoice c, string userDir, List<ZipChoice> done)
+    // What still stands between the mods just installed and the game.
+    void CheckInstalled(IReadOnlyList<InstalledMod> library)
+    {
+        foreach (var twins in DupeConflicts.Find(library).Where(g => g.Mods.Any(m => Installed.Any(i => Same(i.Key, m.Key)))))
+            _problems.Add($"You now have more than one mod named \"{twins.Name}\", and Stellaris loads none of them: click Apply on the Mods tab to choose one.");
+
+        var entries = Installed.Select(m => new ModListEntry(m.Key, m.Name, m.DescriptorRel, m.RemoteId)).ToList();
+        var code = manager.NativeToApprove(new ModList("", entries, [])).Select(s => s.Entry.Name).ToList();
+        if (code.Count == 0) return;
+        var (run, it) = code.Count == 1 ? ("runs", "it") : ("run", "them");
+        _codeNote = ApprovesCode?.Invoke() == true
+            ? $"{Names(code)} {run} code. Developer mode is on, so Apply approves {it} without asking."
+            : $"{Names(code)} {run} code that isn't approved yet: Apply on the Mods tab asks you about {it}.";
+        _notes.Insert(0, _codeNote);
+    }
+
+    void InstallOne(ZipChoice c, string userDir, IReadOnlyList<InstalledMod> library, List<ZipChoice> done)
     {
         try
         {
-            if (ZipInstaller.Install(c.Zip.ZipPath, c.Mod, userDir, recycle) is { } note) _problems.Add(note);
+            if (ZipInstaller.Install(c.Zip.ZipPath, c.Mod, userDir, recycle, library) is { } note) _problems.Add(note);
             done.Add(c);
         }
         catch (Exception e) when (e is InvalidOperationException or InvalidDataException)
@@ -204,7 +232,7 @@ public sealed class ZipInstallService(ModManagerService manager, Action<string> 
         Changed?.Invoke();
     }
 
-    static string Names(List<string> names) =>
+    static string Names(IReadOnlyList<string> names) =>
         names.Count > MaxNames ? $"{string.Join(", ", names.Take(MaxNames))} and {names.Count - MaxNames} more"
         : names.Count > 1 ? $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}"
         : names[0];

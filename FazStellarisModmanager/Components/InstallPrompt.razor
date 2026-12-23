@@ -3,6 +3,7 @@
 @inject ZipInstallService Install
 @inject EditedModList State
 @inject SessionService Session
+@inject DeveloperMode DevMode
 
 <div class="drop-hint" aria-hidden="true"><span>Drop a mod .zip to install it</span></div>
 
@@ -27,12 +28,16 @@
                             }
                             @if (c.Mod.HasCode)
                             {
-                                <span class="badge native" title="This mod carries a program. Installing it does not approve it: Apply asks you.">runs code</span>
+                                <span class="badge native" title="@(DevMode.IsOn ? "This mod carries a program. Developer mode is on, so Apply approves it without asking." : "This mod carries a program. Installing it does not approve it: Apply asks you.")">runs code</span>
+                            }
+                            @if (InsteadOf(c) is { } other)
+                            {
+                                <span class="small instead">@other</span>
                             }
                         </label>
                         @if (c.Reason is { } reason)
                         {
-                            <div class="muted small">Can't be replaced: @reason.</div>
+                            <div class="muted small">@(c.State == InstallState.Kept ? "Not installed" : "Note"): @reason.</div>
                         }
                     </li>
                 }
@@ -128,6 +133,13 @@ else if (Install.IsBusy || Install.Message is not null)
         InstallState.Replaces => "Replaces yours",
         _ => "Stays as it is",
     };
+
+    // What goes when that is not plain from the mod's own name.
+    static string? InsteadOf(ZipChoice c) =>
+        c.State != InstallState.Replaces ? null
+        : c.Replaces is null ? $"instead of the folder \"{c.Mod.Folder}\""
+        : string.Equals(c.Replaces.Trim(), c.Mod.Name.Trim(), StringComparison.OrdinalIgnoreCase) ? null
+        : $"instead of your \"{c.Replaces}\"";
 
     void Set(ZipChoice c, bool on)
     {

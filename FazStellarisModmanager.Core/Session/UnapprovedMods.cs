@@ -24,4 +24,17 @@ public static class UnapprovedMods
             .Select(p => p.Target.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// The names of my mods that are on in the game and in the host's list, but whose code waits for approval because it changed after the
+    /// last Apply: the files may match the host's, yet the game would run them without their code.
+    /// </summary>
+    public static IReadOnlyList<string> On(DiffResult diff, IReadOnlyList<InstalledMod> library, IReadOnlyList<NativeApproval> approvals, bool userDirIsDefault)
+    {
+        var on = diff.Mods
+            .Where(u => u.Status is UnitStatus.Ok or UnitStatus.ContentMismatch)
+            .Select(u => u.MineKey ?? u.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return library.Where(m => on.Contains(m.Key) && NativeCheck.StatusOf(m, approvals, userDirIsDefault).Status == NativeStatus.NeedsApproval).Select(m => m.Name).ToList();
+    }
 }

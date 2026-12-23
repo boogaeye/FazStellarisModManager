@@ -47,4 +47,15 @@ public class UnapprovedModsTests
             Diff(Unit("local:nat.mod", "Nat", UnitStatus.Missing), Unit("local:x.mod", "Nat", UnitStatus.Ok, "local:mine.mod")),
             [Native("mine.mod", "Nat")], [], true));
     }
+
+    [Fact]
+    public void A_matching_mod_whose_code_changed_since_it_was_approved_is_found()
+    {
+        var diff = Diff(Unit("local:nat.mod", "Nat", UnitStatus.Ok, "local:mine.mod"), Unit("local:gone.mod", "Gone", UnitStatus.Missing));
+        InstalledMod[] library = [Native("mine.mod", "Nat"), Native("gone.mod", "Gone"), Native("other.mod", "Other")];
+
+        Assert.Equal(["Nat"], UnapprovedMods.On(diff, library, [], true));
+        Assert.Empty(UnapprovedMods.On(diff, library, [new NativeApproval("mod/mine.mod", "nat.dll", Sha)], true));
+        Assert.Empty(UnapprovedMods.On(diff, library, [], false));
+    }
 }

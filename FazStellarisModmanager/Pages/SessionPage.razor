@@ -112,7 +112,7 @@
                 }
                 else
                 {
-                    <button class="primary" @onclick="OpenOrMatch" disabled="@(Session.IsBusy || Session.MyDiff is null || Session.MyDiff.IsMatch)">Match host</button>
+                    <button class="primary" @onclick="OpenOrMatch" disabled="@(Session.IsBusy || Session.MyDiff is not { } diff || (diff.IsMatch && UnapprovedOn(diff).Count == 0))">Match host</button>
                     <button @onclick="OpenWorkshop" disabled="@(Session.IsBusy || Session.MyDiff is null)">Workshop mods</button>
                     <button @onclick="Rescan" disabled="@Session.IsBusy" title="Scan your mods again and share the result">Rescan</button>
                 }
@@ -214,6 +214,10 @@
                 else if (Session.MyDiff is { } mine)
                 {
                     var mineStatus = SessionProtocol.StatusFor(mine);
+                    @if (UnapprovedOn(mine) is { Count: > 0 } changed)
+                    {
+                        <p class="status error">The code of @string.Join(", ", changed) isn't approved. Click Match host to approve it.</p>
+                    }
                     @Comparison(mine, "Your mods compared with the host", null, mineStatus, StatusText(mineStatus, null), "you", UnapprovedIn(mine))
                 }
                 else
@@ -373,6 +377,7 @@
     }
 
     IReadOnlySet<string>? unapproved;
+    IReadOnlyList<string> unapprovedOn = [];
     (DiffResult Diff, IReadOnlyList<InstalledMod> Library)? unapprovedFor; // what it was worked out from
 
     // The missing mods that are only waiting for approval. Worked out again when the comparison or the library changes.
@@ -380,9 +385,21 @@
     {
         if (unapprovedFor is { } f && ReferenceEquals(f.Diff, mine) && ReferenceEquals(f.Library, Manager.Library)) return unapproved;
         unapprovedFor = (mine, Manager.Library);
-        try { unapproved = UnapprovedMods.In(mine, Manager.Library, NativeApprovals.Load(Manager.Resolve().UserDir), Manager.UserDirIsDefault); }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException) { unapproved = null; }
+        try
+        {
+            var approvals = NativeApprovals.Load(Manager.Resolve().UserDir);
+            unapproved = UnapprovedMods.In(mine, Manager.Library, approvals, Manager.UserDirIsDefault);
+            unapprovedOn = UnapprovedMods.On(mine, Manager.Library, approvals, Manager.UserDirIsDefault);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException) { (unapproved, unapprovedOn) = (null, []); }
         return unapproved;
+    }
+
+    // The mods that are on here and in the host's list, but whose code changed since it was approved (a new copy from a zip, say).
+    IReadOnlyList<string> UnapprovedOn(DiffResult mine)
+    {
+        UnapprovedIn(mine);
+        return unapprovedOn;
     }
 
     // What the pop-up would offer right now and the mods to approve first; null (with the status set) when the plan could not be made.

@@ -50,8 +50,7 @@ public static partial class ModZip
             var d = ModDescriptor.Parse(text);
             var name = d.Name ?? file;
             claimed.Add(prefix);
-            if (file.StartsWith("ugc_", Ci)) skipped.Add($"{name} (a Workshop mod: get it from Steam)");
-            else if (AddonMod.IsAddon($"mod/{file}.mod")) skipped.Add($"{name} (the manager makes it itself)");
+            if (WhyNever(file) is { } why) skipped.Add($"{name} ({why})");
             else if (mods.Any(m => m.File.Equals(file, Ci) || m.Folder.Equals(folder, Ci))) skipped.Add($"{name} (another mod in the zip has the same file or folder name)");
             else mods.Add(new ZipMod(file, folder, name, d.Version, files.Any(e => e.Path.Equals($"{prefix}{NativeManifest.Folder}/{NativeManifest.FileName}", Ci)), prefix, text));
         }
@@ -72,7 +71,15 @@ public static partial class ModZip
             }
             var text = ReadText(entry);
             var file = NameOf(path)[..^".mod".Length];
-            if (ContentFolders(ModDescriptor.Parse(text).Path, file).Select(c => ParentOf(path) + c + "/").FirstOrDefault(folders.Contains) is not { } prefix) continue;
+            var d = ModDescriptor.Parse(text);
+            if (ContentFolders(d.Path, file).Select(c => ParentOf(path) + c + "/").FirstOrDefault(folders.Contains) is not { } prefix)
+            {
+                // From somebody's whole mod folder: what a Workshop mod's descriptor points at is in their Steam folder.
+                if (WhyNever(file) is not { } why) continue;
+                descriptors.Add(path);
+                skipped.Add($"{d.Name ?? file} ({why})");
+                continue;
+            }
             descriptors.Add(path);
             Add(file, NameOf(prefix.TrimEnd('/')), prefix, text);
         }
@@ -129,6 +136,12 @@ public static partial class ModZip
 
     [GeneratedRegex(@"\s*\(\d+\)$")]
     private static partial Regex CopyNumber();
+
+    // Why a mod with this file name is not installed from any zip, or null.
+    static string? WhyNever(string file) =>
+        file.StartsWith("ugc_", Ci) ? "a Workshop mod: get it from Steam"
+        : AddonMod.IsAddon($"mod/{file}.mod") ? "the manager makes it itself"
+        : null;
 
     static bool IsInner(string path) => NameOf(path).Equals(InnerDescriptor, Ci);
 

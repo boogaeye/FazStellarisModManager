@@ -173,4 +173,75 @@ public sealed class ZipInstallServiceTests : IDisposable
         Assert.Equal(1, _install.ListVersion);
         Assert.Equal("Added X to your list. Click Apply on the Mods tab to use it.", _install.Message);
     }
+
+    static readonly (string, string)[] Code = [("nat/native/mod.json", """{"id":"nat","name":"Nat","dll":"nat.dll"}"""), ("nat/native/nat.dll", "code")];
+
+    [Fact]
+    public async Task A_mod_with_code_says_it_still_has_to_be_approved()
+    {
+        await _install.DropAsync([NewMod("nat.zip", "nat", Code)]);
+
+        Assert.Equal("Installed NAT. NAT runs code that isn't approved yet: Apply on the Mods tab asks you about it.", _install.Message);
+    }
+
+    [Fact]
+    public async Task In_developer_mode_it_says_that_nobody_will_ask()
+    {
+        var install = new ZipInstallService(_manager, _ => { }) { ApprovesCode = () => true };
+        var list = new EditedModList();
+        list.Set(new ModList("L", [], []));
+
+        await install.DropAsync([NewMod("nat.zip", "nat", Code)]);
+        Assert.Equal("Installed NAT. NAT runs code. Developer mode is on, so Apply approves it without asking.", install.Message);
+
+        install.AddTo(list);
+        Assert.EndsWith("NAT runs code. Developer mode is on, so Apply approves it without asking.", install.Message);
+    }
+
+    [Fact]
+    public async Task A_refused_zip_installs_none_of_its_mods()
+    {
+        await _install.DropAsync([NewMod("both.zip", "a", ("nul.mod", "name=\"N\"\n"), ("nul/a.txt", "n")), NewMod("x.zip", "x")]);
+
+        Assert.False(Has("a.mod"));
+        Assert.StartsWith("Installed X. both.zip: This zip was refused", _install.Message);
+    }
+
+    [Fact]
+    public async Task A_mod_you_have_from_the_Workshop_asks_first_and_warns_after()
+    {
+        _fake.Write("user/mod/ugc_111.mod", $"name=\"Workshop One\"\npath=\"{_fake.WorkshopDir.Replace('\\', '/')}/111\"\nremote_file_id=\"111\"\n");
+        await _install.DropAsync([Zip("one.zip", ("one.mod", "name=\"Workshop One\"\n"), ("one/common/x.txt", "x"))]);
+        Assert.Contains("from the Workshop too", Assert.Single(_install.Asking!).Reason);
+
+        await _install.InstallAsync(_install.Asking!);
+
+        Assert.True(_install.IsError);
+        Assert.Equal("Installed Workshop One. You now have more than one mod named \"Workshop One\", and Stellaris loads none of them: click Apply on the Mods tab to choose one.", _install.Message);
+    }
+
+    [Fact]
+    public async Task The_question_names_the_mod_that_would_go()
+    {
+        await _install.DropAsync([Zip("z.zip", ("local.mod", "name=\"Other\"\n"), ("local/a.txt", "a"))]);
+
+        Assert.Equal("Local Mod", Assert.Single(_install.Asking!).Replaces);
+    }
+
+    [Fact]
+    public async Task Two_mods_with_one_name_are_not_both_installed()
+    {
+        await _install.DropAsync([Zip("one.zip", ("a.mod", "name=\"Same\"\n"), ("a/a.txt", "a")), Zip("two.zip", ("b.mod", "name=\"same\"\n"), ("b/a.txt", "a"))]);
+
+        Assert.Equal("Installed Same. same from two.zip: it is in one.zip too.", _install.Message);
+    }
+
+    [Fact]
+    public async Task Many_skipped_mods_are_not_all_named()
+    {
+        await _install.DropAsync([NewMod("x.zip", "x", [.. Enumerable.Range(1, 9).Select(i => ($"ugc_{i}.mod", $"name=\"W{i}\"\npath=\"C:/steam/{i}\"\n"))])]);
+
+        Assert.StartsWith("Installed X. Not installed: W1 (a Workshop mod: get it from Steam), ", _install.Message);
+        Assert.EndsWith(" and 3 more.", _install.Message);
+    }
 }

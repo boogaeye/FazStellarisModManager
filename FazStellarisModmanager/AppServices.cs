@@ -54,6 +54,7 @@ public static class AppServices
         services.AddSingleton(sp => new AddonService(sp.GetRequiredService<ModManagerService>()));
         services.AddSingleton(sp => new ZipInstallService(sp.GetRequiredService<ModManagerService>(), RecycleBin.Send)
         {
+            ApprovesCode = () => sp.GetRequiredService<DeveloperMode>().IsOn,
             AfterInstall = () =>
             {
                 sp.GetRequiredService<ModIconCache>().Refresh();

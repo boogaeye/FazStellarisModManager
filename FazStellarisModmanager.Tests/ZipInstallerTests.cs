@@ -37,7 +37,7 @@ public sealed class ZipInstallerTests : IDisposable
         var z = Zip(
             ("wrap/x.mod", "name=\"X Mod\"\npath=\"C:/Users/friend/Stellaris/mod/x\"\narchive=\"mod/old.zip\"\nreplace_path=\"common/traits\"\nremote_file_id=\"42\"\n"),
             ("wrap/x/common/a.txt", "a"), ("wrap/x/gfx/deep/b.txt", "b"), ("wrap/x/.git/HEAD", "h"), ("wrap/README.txt", "r"));
-        Assert.Equal((InstallState.New, null), ZipInstaller.StateOf(z.Mod, _fake.UserDir));
+        Assert.Equal(new InstallPlan(InstallState.New, z.Mod), ZipInstaller.PlanFor(z.Mod, _fake.UserDir));
 
         Assert.Null(Install(z));
 
@@ -57,7 +57,7 @@ public sealed class ZipInstallerTests : IDisposable
     public void Replacing_leaves_only_the_new_files_and_recycles_the_old_folder()
     {
         var z = Zip(("local.mod", "name=\"Local Mod\"\n"), ("local/common/new.txt", "new"));
-        Assert.Equal(InstallState.Replaces, ZipInstaller.StateOf(z.Mod, _fake.UserDir).State);
+        Assert.Equal(InstallState.Replaces, ZipInstaller.PlanFor(z.Mod, _fake.UserDir).State);
 
         Assert.Null(Install(z));
 
@@ -87,7 +87,7 @@ public sealed class ZipInstallerTests : IDisposable
     void AssertKept((string Zip, ZipMod Mod) z, string reason)
     {
         var descriptor = File.ReadAllText(Mod("local.mod"));
-        var (state, why) = ZipInstaller.StateOf(z.Mod, _fake.UserDir);
+        var (state, _, why, _) = ZipInstaller.PlanFor(z.Mod, _fake.UserDir);
         Assert.Equal(InstallState.Kept, state);
         Assert.Contains(reason, why);
 
@@ -105,7 +105,7 @@ public sealed class ZipInstallerTests : IDisposable
         _fake.Write("user/mod/x.mod", "name=\"X\"\npath=\"C:/Users/friend/no/such/mod/x\"\n");
         var z = Zip(("x.mod", "name=\"X\"\n"), ("x/a.txt", "a"));
 
-        Assert.Equal((InstallState.Replaces, null), ZipInstaller.StateOf(z.Mod, _fake.UserDir));
+        Assert.Equal(new InstallPlan(InstallState.Replaces, z.Mod, Replaces: "X"), ZipInstaller.PlanFor(z.Mod, _fake.UserDir));
         Install(z);
 
         Assert.Equal(Mod("x"), ModLibrary.Scan(_fake.UserDir).Single(m => m.Key == "local:x.mod").ContentPath);
@@ -119,7 +119,7 @@ public sealed class ZipInstallerTests : IDisposable
                    $"/c mklink /J \"{Mod("x")}\" \"{Path.Combine(_fake.Root, "source", "x")}\"") { CreateNoWindow = true })!) p.WaitForExit();
         var z = Zip(("x.mod", "name=\"X\"\n"), ("x/a.txt", "new"));
 
-        Assert.Equal(InstallState.Kept, ZipInstaller.StateOf(z.Mod, _fake.UserDir).State);
+        Assert.Equal(InstallState.Kept, ZipInstaller.PlanFor(z.Mod, _fake.UserDir).State);
 
         Assert.Throws<InvalidOperationException>(() => Install(z));
         Assert.Equal("mine", File.ReadAllText(Path.Combine(_fake.Root, "source", "x", "a.txt")));
@@ -189,5 +189,133 @@ public sealed class ZipInstallerTests : IDisposable
 
         Assert.Equal("a", File.ReadAllText(Mod("My Mod/common/a.txt")));
         Assert.Equal(Mod("My Mod"), ModLibrary.Scan(_fake.UserDir).Single(m => m.Name == "Mine").ContentPath);
+    }
+
+    [Fact]
+    public void A_folder_that_belongs_to_another_mod_is_never_replaced() =>
+        AssertKept(Zip(("x.mod", "name=\"X\"\npath=\"mod/local\"\n"), ("local/common/new.txt", "new")), "belongs to your mod \"Local Mod\"");
+
+    [Fact]
+    public void An_installed_mod_keeps_its_own_folder_name()
+    {
+        var z = Zip(("local.mod", "name=\"Better Mod\"\npath=\"mod/other\"\n"), ("other/common/new.txt", "new"));
+        var plan = ZipInstaller.PlanFor(z.Mod, _fake.UserDir);
+        Assert.Equal((InstallState.Replaces, "Local Mod", "local"), (plan.State, plan.Replaces, plan.Mod.Folder));
+
+        Install(z);
+
+        Assert.True(File.Exists(Mod("local/common/new.txt")));
+        Assert.False(Directory.Exists(Mod("other")));
+        Assert.Equal(["local: common/y.txt"], _recycled);
+        Assert.Equal(Mod("local"), ModLibrary.Scan(_fake.UserDir).Single(m => m.Name == "Better Mod").ContentPath);
+    }
+
+    [Fact]
+    public void A_mod_you_have_under_another_file_name_is_replaced_where_it_is()
+    {
+        // As downloaded from GitHub: the folder is named after the branch.
+        var z = Zip(("local-main/descriptor.mod", "name=\"local mod \"\n"), ("local-main/common/new.txt", "new"));
+        var plan = ZipInstaller.PlanFor(z.Mod, _fake.UserDir);
+        Assert.Equal((InstallState.Replaces, "Local Mod", "local", "local"), (plan.State, plan.Replaces, plan.Mod.File, plan.Mod.Folder));
+
+        Install(z);
+
+        Assert.True(File.Exists(Mod("local/common/new.txt")));
+        Assert.False(File.Exists(Mod("local-main.mod")) || Directory.Exists(Mod("local-main")));
+        Assert.Empty(DupeConflicts.Find(ModLibrary.Scan(_fake.UserDir)));
+    }
+
+    [Fact]
+    public void A_mod_you_develop_under_another_file_name_is_kept()
+    {
+        _fake.Write("source/local/common/y.txt", "mine");
+        _fake.Write("user/mod/local.mod", $"name=\"Local Mod\"\npath=\"{Path.Combine(_fake.Root, "source", "local").Replace('\\', '/')}\"\n");
+        var z = Zip(("local-main/descriptor.mod", "name=\"Local Mod\"\n"), ("local-main/common/new.txt", "new"));
+
+        Assert.Equal(InstallState.Kept, ZipInstaller.PlanFor(z.Mod, _fake.UserDir).State);
+        Assert.Throws<InvalidOperationException>(() => Install(z));
+        Assert.False(File.Exists(Mod("local-main.mod")));
+    }
+
+    [Fact]
+    public void A_mod_you_have_from_the_Workshop_is_new_with_a_warning()
+    {
+        _fake.Write("user/mod/ugc_111.mod", $"name=\"Workshop One\"\npath=\"{_fake.WorkshopDir.Replace('\\', '/')}/111\"\nremote_file_id=\"111\"\n");
+        var z = Zip(("one.mod", "name=\"Workshop One\"\n"), ("one/common/x.txt", "x"));
+
+        var plan = ZipInstaller.PlanFor(z.Mod, _fake.UserDir);
+
+        Assert.Equal((InstallState.New, null, "one"), (plan.State, plan.Replaces, plan.Mod.File));
+        Assert.Contains("from the Workshop too", plan.Reason);
+    }
+
+    [Theory]
+    [InlineData("name=\"Faz Addons\"\n")]
+    [InlineData("name=\"X\"\npath=\"mod/faz_addons\"\n")]
+    public void The_managers_own_addon_mod_is_never_replaced(string descriptor)
+    {
+        _fake.Write("user/mod/faz_addons.mod", "name=\"Faz Addons\"\npath=\"mod/faz_addons\"\n");
+        _fake.Write("user/mod/faz_addons/common/a.txt", "built");
+        var z = Zip(("x.mod", descriptor), ((descriptor.Contains("path") ? "faz_addons" : "x") + "/common/a.txt", "other"));
+
+        Assert.Equal(InstallState.Kept, ZipInstaller.PlanFor(z.Mod, _fake.UserDir).State);
+        Assert.Throws<InvalidOperationException>(() => Install(z));
+        Assert.Equal("built", File.ReadAllText(Mod("faz_addons/common/a.txt")));
+    }
+
+    // What an install leaves when the manager is closed in the middle: "new" is still there, and the old folder is out of its place.
+    string Interrupted(bool oldMoved)
+    {
+        var staging = Mod(".faz_install_0123");
+        _fake.Write("user/mod/.faz_install_0123/new/common/half.txt", "half");
+        if (oldMoved)
+        {
+            Directory.CreateDirectory(Path.Combine(staging, "old"));
+            Directory.Move(Mod("local"), Path.Combine(staging, "old", "local"));
+        }
+        return staging;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_interrupted_install_is_undone_at_the_next_start(bool oldMoved)
+    {
+        var staging = Interrupted(oldMoved);
+
+        ZipInstaller.CleanUp(_fake.UserDir);
+
+        Assert.Equal("local y", File.ReadAllText(Mod("local/common/y.txt")));
+        Assert.False(Directory.Exists(staging));
+    }
+
+    [Fact]
+    public void An_old_copy_the_recycle_bin_refused_stays_where_the_message_said()
+    {
+        var old = _fake.Write("user/mod/.faz_install_0123/old/gone/a.txt", "a");
+
+        ZipInstaller.CleanUp(_fake.UserDir);
+
+        Assert.True(File.Exists(old));
+        Assert.False(Directory.Exists(Mod("gone")));
+    }
+
+    [Fact]
+    public void An_install_running_in_another_manager_is_left_alone()
+    {
+        var z = Zip(("local.mod", "name=\"Local Mod\"\n"), ("local/common/new.txt", "new"));
+        var stillThere = false;
+
+        ZipInstaller.Install(z.Zip, z.Mod, _fake.UserDir, old =>
+        {
+            var fresh = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(old)!)!, "new");
+            Directory.CreateDirectory(fresh);
+            ZipInstaller.CleanUp(_fake.UserDir);
+            stillThere = Directory.Exists(fresh);
+            Directory.Delete(old, true);
+        });
+
+        Assert.True(stillThere);
+        AssertNothingLeftBehind();
     }
 }

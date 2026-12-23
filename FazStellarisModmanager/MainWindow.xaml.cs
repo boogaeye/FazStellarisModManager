@@ -23,6 +23,8 @@ public partial class MainWindow : Window
         _provider = services.BuildServiceProvider();
         // Developer mode never outlives the manager: if it crashed while that was on, the game's own check is still off.
         _provider.GetRequiredService<DeveloperMode>().CleanUp();
+        // Before the first scan, so a mod whose install was cut off is back in its place.
+        _provider.GetRequiredService<ZipInstallService>().CleanUp();
         Resources.Add("services", _provider);
         InitializeComponent();
         browser.BlazorWebViewInitialized += (_, e) =>
@@ -33,6 +35,13 @@ public partial class MainWindow : Window
     // Developer mode ends with the manager. Then tell the host (or clients) we are going away. The session code runs on the thread pool, so blocking briefly here is safe.
     void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (_provider.GetRequiredService<ZipInstallService>().IsBusy
+            && MessageBox.Show(this, "A mod from a zip is still being installed. Close anyway? The next start then puts your old copy back.",
+                Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            e.Cancel = true;
+            return;
+        }
         _provider.GetRequiredService<DeveloperMode>().TurnOff();
         try
         {

@@ -86,14 +86,15 @@ public sealed class ModZipTests : IDisposable
         var zip = Read(
             ("ugc_1.mod", Descriptor("Shop", "mod/ugc_1")), ("ugc_1/descriptor.mod", Descriptor("Shop")),
             ("faz_addons.mod", Descriptor("Faz Addons", "mod/faz_addons")), ("faz_addons/common/a.txt", "a"),
-            ("ugc_2.mod", Descriptor("Elsewhere", "D:/steamapps/workshop/content/281990/2")), // no folder in the zip: just a stray file
+            ("ugc_2.mod", Descriptor("Elsewhere", "D:/steamapps/workshop/content/281990/2")), // as in a real mod folder: the content is in Steam's
             ("mine.mod", Descriptor("Mine", "mod/mine")), ("mine/common/a.txt", "a"));
 
         Assert.Equal("Mine", Assert.Single(zip.Mods).Name);
-        Assert.Equal(2, zip.Skipped.Count);
+        Assert.Equal(3, zip.Skipped.Count);
         Assert.Contains(zip.Skipped, s => s.StartsWith("Shop"));
+        Assert.Contains("Elsewhere (a Workshop mod: get it from Steam)", zip.Skipped);
         Assert.Contains(zip.Skipped, s => s.StartsWith("Faz Addons"));
-        Assert.Equal(1, zip.OtherFiles);
+        Assert.Equal(0, zip.OtherFiles);
     }
 
     [Fact]

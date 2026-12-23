@@ -186,6 +186,7 @@ span.unapproved { margin-left: .4rem; }
 .install-list li { padding: .35rem .5rem; border-radius: 6px; }
 .install-list li:nth-child(odd) { background: #161c25; }
 .install-list li.kept label { opacity: .6; }
+.install-list .instead { color: var(--warn); }
 .install-bar { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 90; display: flex; gap: .6rem; align-items: center; width: max-content; max-width: min(900px, 92vw); max-height: 40vh; padding: .6rem .8rem; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 6px 24px #000a; }
 .install-bar.problem { border-color: var(--danger); }
 .install-bar .grow { flex: 1; min-width: 0; max-height: 34vh; overflow: auto; overflow-wrap: anywhere; }
