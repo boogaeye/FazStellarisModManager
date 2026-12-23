@@ -15,11 +15,14 @@ public sealed record ResolvedPaths(string UserDir, string? GameDir, string? Work
 /// <see cref="AddonsApplied"/>: Faz Addons was built and loaded after every mod. <see cref="AddonWarning"/>: why it wasn't although the
 /// addon settings change the game, and the custom techs left out for errors (null if there was no problem).
 /// <see cref="NativeWarning"/>: the mods with code that were left out of dlc_load.json and why, and a missing native loader (null if neither);
-/// <see cref="NativeLeftOut"/> is how many mods that was.
+/// <see cref="NativeOff"/> is those mods.
 /// </summary>
 public sealed record ApplyResult(string? BackupPath, bool LauncherPlaysetSet, string? LauncherWarning, bool AddonsApplied = false, string? AddonWarning = null,
-    string? NativeWarning = null, int NativeLeftOut = 0)
+    string? NativeWarning = null, IReadOnlyList<NativeModStatus>? NativeOff = null)
 {
+    /// <summary>How many mods of the list were left out because their code may not run.</summary>
+    public int NativeLeftOut => NativeOff?.Count ?? 0;
+
     /// <summary>The launcher, addon and native warnings together, or null when there are none.</summary>
     public string? Warning => string.Join(" ", new[] { LauncherWarning, AddonWarning, NativeWarning }.OfType<string>()) is { Length: > 0 } w ? w : null;
 }
@@ -69,6 +72,9 @@ public sealed class ModManagerService
 
     /// <summary>Whether each mod of the list carries code and may run it, read fresh from disk (see <see cref="NativeCheck.Check"/>).</summary>
     public List<NativeModStatus> CheckNative(ModList list) => NativeCheck.Check(list, Resolve().UserDir, UserDirIsDefault);
+
+    /// <summary>The mods of the list whose code waits for approval, to ask about before an Apply.</summary>
+    public List<NativeModStatus> NativeToApprove(ModList list) => CheckNative(list).Where(s => s.Status == NativeStatus.NeedsApproval).ToList();
 
     /// <summary>
     /// Records the user's agreement to run the code of these mods, exactly as it was when <see cref="CheckNative"/> hashed it. Entries
@@ -174,7 +180,7 @@ public sealed class ModManagerService
             var warnings = new List<string>();
             if (sync.Warning is { } w) warnings.Add(w);
             if (sync.Skipped.Count > 0) warnings.Add("Not added to the launcher playset (descriptor missing): " + string.Join(", ", sync.Skipped) + ".");
-            return new ApplyResult(backup, sync.Written, warnings.Count == 0 ? null : string.Join(" ", warnings), addonsApplied, addonWarning, nativeWarning, off.Count);
+            return new ApplyResult(backup, sync.Written, warnings.Count == 0 ? null : string.Join(" ", warnings), addonsApplied, addonWarning, nativeWarning, off);
         }
     }
 
@@ -185,7 +191,7 @@ public sealed class ModManagerService
         if (off.Count > 0)
         {
             parts.Add("Left out of the game: " + string.Join(", ", off.Select(s => $"{s.Entry.Name} ({s.Reason})")) + ".");
-            if (off.Any(s => s.Status == NativeStatus.NeedsApproval)) parts.Add("Approve a mod's code with Apply on the Mods tab.");
+            if (off.Any(s => s.Status == NativeStatus.NeedsApproval)) parts.Add("Approve it with Apply on the Mods tab, or with Match host in a session.");
         }
         if (enabled > 0 && gameDir is not null && !NativeLoaderInstalled(gameDir))
             parts.Add($"The native loader is not installed in the game folder, so the code of {enabled} native {(enabled == 1 ? "mod" : "mods")} will not run.");

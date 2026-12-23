@@ -321,7 +321,7 @@
 
     static string MatchText(MatchPlan plan) => plan.IsComplete
         ? $"Applied the host's list ({plan.ToApply.Mods.Count} mods) to dlc_load.json. Everything the host uses is installed."
-        : $"Applied the host's list ({plan.ToApply.Mods.Count} installed mods) to dlc_load.json. Some mods still need attention (see below and the Session page).";
+        : $"Applied the host's list ({plan.ToApply.Mods.Count - plan.NativeOff.Count} installed mods) to dlc_load.json. Some mods still need attention (see below and the Session page).";
 
     List<UnitDiff> StillDifferent() =>
         Session.MyDiff?.Mods.Where(m => m.Status is UnitStatus.Missing or UnitStatus.ContentMismatch).ToList() ?? [];

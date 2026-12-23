@@ -27,7 +27,7 @@
         </div>
         <div class="modal-actions">
             <button @onclick="Close">Cancel</button>
-            <button class="primary" @onclick="Confirm">@(accepted.Count == 0 ? "Apply without them" : $"Approve {accepted.Count} and apply")</button>
+            <button class="primary" @onclick="Confirm">@(accepted.Count == 0 ? $"{char.ToUpperInvariant(Action[0])}{Action[1..]} without them" : $"Approve {accepted.Count} and {Action}")</button>
         </div>
     </div>
 </div>
@@ -43,7 +43,9 @@
 
     /// <summary>The list's mods whose code waits for approval (each with a readable mod.json and a hashed code file).</summary>
     [Parameter, EditorRequired] public IReadOnlyList<NativeModStatus> Mods { get; set; } = [];
-    /// <summary>The mods the user ticked (possibly none); the caller records the approvals and goes on with Apply.</summary>
+    /// <summary>What happens after the choice, as the button says it: "apply" or "match".</summary>
+    [Parameter] public string Action { get; set; } = "apply";
+    /// <summary>The mods the user ticked (possibly none); the caller records the approvals and goes on.</summary>
     [Parameter] public EventCallback<IReadOnlyList<NativeModStatus>> OnConfirm { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 

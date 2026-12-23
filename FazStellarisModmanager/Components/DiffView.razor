@@ -67,6 +67,8 @@
     [Parameter, EditorRequired] public DiffResult Diff { get; set; } = default!;
     [Parameter] public string Who { get; set; } = "you";
     [Parameter] public string? Kind { get; set; }
+    /// <summary>Keys of missing mods that are installed on this PC but wait for approval (see UnapprovedMods); null when that isn't known.</summary>
+    [Parameter] public IReadOnlySet<string>? Unapproved { get; set; }
 
     const int MaxUnits = 200;
     const int MaxFiles = 50;
@@ -74,14 +76,16 @@
     DiffResult? _renderedDiff;
     string? _renderedWho;
     string? _renderedKind;
+    IReadOnlySet<string>? _renderedUnapproved;
 
     // Parameters usually arrive as the same references; skip the (large) re-render unless they changed.
     protected override bool ShouldRender()
     {
-        if (ReferenceEquals(_renderedDiff, Diff) && ReferenceEquals(_renderedWho, Who) && _renderedKind == Kind) return false;
+        if (ReferenceEquals(_renderedDiff, Diff) && ReferenceEquals(_renderedWho, Who) && _renderedKind == Kind && ReferenceEquals(_renderedUnapproved, Unapproved)) return false;
         _renderedDiff = Diff;
         _renderedWho = Who;
         _renderedKind = Kind;
+        _renderedUnapproved = Unapproved;
         return true;
     }
 
@@ -106,6 +110,10 @@
                             @if (addon && u.Status is (UnitStatus.Missing or UnitStatus.ContentMismatch))
                             {
                                 <span class="muted small">Click Match host to rebuild Faz Addons from the host's settings</span>
+                            }
+                            @if (u.Status == UnitStatus.Missing && Unapproved?.Contains(u.Key) == true)
+                            {
+                                <span class="muted small">Installed, but its code isn't approved. Click Match host to approve it.</span>
                             }
                             @if (u.Match != MatchKind.Key && u.MineKey is { } mineKey)
                             {

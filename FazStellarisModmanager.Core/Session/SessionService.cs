@@ -253,6 +253,7 @@ public sealed class SessionService(ModManagerService manager, IWorkshopService? 
             var dupes = manager.ResolveDupesWithDefaults(plan.ToApply);
             // Faz Addons is not in the plan: Apply builds it from the effective settings, which are the host's (HostAddons) for a player.
             var result = manager.Apply(plan.ToApply);
+            plan = plan with { NativeOff = result.NativeOff ?? [] };
             _lastBackupPath = result.BackupPath;
             _lastDupeRenames = dupes.Renamed.Count;
             _lastLauncherWarning = string.Join(" ", new[] { dupes.LauncherWarning, result.Warning }.OfType<string>()) is { Length: > 0 } w ? w : null;

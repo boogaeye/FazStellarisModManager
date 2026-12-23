@@ -214,7 +214,7 @@
                 else if (Session.MyDiff is { } mine)
                 {
                     var mineStatus = SessionProtocol.StatusFor(mine);
-                    @Comparison(mine, "Your mods compared with the host", null, mineStatus, StatusText(mineStatus, null), "you")
+                    @Comparison(mine, "Your mods compared with the host", null, mineStatus, StatusText(mineStatus, null), "you", UnapprovedIn(mine))
                 }
                 else
                 {
@@ -228,7 +228,7 @@
                             <b>Match host result</b>
                             <span class="pstat @(plan.IsComplete ? "ready" : "busy")">@(plan.IsComplete ? "✔ Matches the host" : "⚠ Needs attention")</span>
                         </div>
-                        <p>Wrote the host's list (@plan.ToApply.Mods.Count installed mods, in the host's order) to dlc_load.json.@(Session.LastBackupPath is { } backup ? " Backup: " + System.IO.Path.GetFileName(backup) : "")</p>
+                        <p>Wrote the host's list (@(plan.ToApply.Mods.Count - plan.NativeOff.Count) installed mods, in the host's order) to dlc_load.json.@(Session.LastBackupPath is { } backup ? " Backup: " + System.IO.Path.GetFileName(backup) : "")</p>
                         @if (Session.LastDupeRenames > 0)
                         {
                             <p class="status">Renamed @Session.LastDupeRenames duplicate-named @(Session.LastDupeRenames == 1 ? "mod" : "mods") so Stellaris loads them.</p>
@@ -301,6 +301,10 @@
     }
 </div>
 
+@if (approving is not null)
+{
+    <NativeApprovalDialog Mods="approving" Action="match" OnConfirm="ConfirmApproval" OnClose="() => { approving = null; afterApproval = null; }" />
+}
 @if (workshopNeeds is { } needs && (Session.Role == SessionRole.Client || promptRunning))
 {
     <WorkshopPrompt Session="Session" Workshop="Workshop" Needs="needs" OnRunStarted="() => promptRunning = true" OnClose="ClosePrompt" />
@@ -317,20 +321,33 @@
     void ClosePrompt() => (workshopNeeds, promptRunning) = (null, false);
     bool opening; // working out the plan for the pop-up: further clicks are ignored
 
+    IReadOnlyList<NativeModStatus>? approving; // the approval dialog is open for these mods of the host's list
+    Func<Task>? afterApproval;                 // the match that opened it
+
     // Match host: when something needs installing (or is host-only), show the Workshop pop-up instead of matching straight away.
-    async Task OpenOrMatch()
+    Task OpenOrMatch() => PlanThen(async needs =>
+    {
+        if (needs.NeedsPrompt) workshopNeeds = needs;
+        else await Match();
+    });
+
+    Task OpenWorkshop() => PlanThen(needs =>
+    {
+        workshopNeeds = needs;
+        return Task.CompletedTask;
+    });
+
+    // Works out what the host's list needs, asks about mods whose code isn't approved (matching would leave those out, and they would
+    // show as missing), then goes on. Closing the approval dialog stops here, with nothing changed.
+    async Task PlanThen(Func<WorkshopNeeds, Task> next)
     {
         if (opening) return;
         opening = true;
         try
         {
-            if (await PlanNeeds() is not { } needs) return;
-            if (needs.NeedsPrompt)
-            {
-                workshopNeeds = needs;
-                return;
-            }
-            await Match();
+            if (await PlanNeeds() is not var (needs, pending)) return;
+            if (pending.Count == 0) await next(needs);
+            else (approving, afterApproval) = (pending, () => next(needs));
         }
         finally
         {
@@ -338,27 +355,44 @@
         }
     }
 
-    async Task OpenWorkshop()
+    async Task ConfirmApproval(IReadOnlyList<NativeModStatus> accepted)
     {
-        if (opening) return;
-        opening = true;
+        var next = afterApproval;
+        (approving, afterApproval) = (null, null);
         try
         {
-            if (await PlanNeeds() is { } needs) workshopNeeds = needs;
+            Manager.ApproveNative(accepted);
         }
-        finally
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
         {
-            opening = false;
+            (status, error) = ($"The approval could not be saved: {ex.Message}", true);
+            return;
         }
+        unapprovedFor = null;
+        if (next is not null) await next();
     }
 
-    // What the pop-up would offer right now; null (with the status set) when the plan could not be made.
-    async Task<WorkshopNeeds?> PlanNeeds()
+    IReadOnlySet<string>? unapproved;
+    (DiffResult Diff, IReadOnlyList<InstalledMod> Library)? unapprovedFor; // what it was worked out from
+
+    // The missing mods that are only waiting for approval. Worked out again when the comparison or the library changes.
+    IReadOnlySet<string>? UnapprovedIn(DiffResult mine)
+    {
+        if (unapprovedFor is { } f && ReferenceEquals(f.Diff, mine) && ReferenceEquals(f.Library, Manager.Library)) return unapproved;
+        unapprovedFor = (mine, Manager.Library);
+        try { unapproved = UnapprovedMods.In(mine, Manager.Library, NativeApprovals.Load(Manager.Resolve().UserDir), Manager.UserDirIsDefault); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException) { unapproved = null; }
+        return unapproved;
+    }
+
+    // What the pop-up would offer right now and the mods to approve first; null (with the status set) when the plan could not be made.
+    async Task<(WorkshopNeeds Needs, List<NativeModStatus> Pending)?> PlanNeeds()
     {
         (status, error) = (null, false);
         try
         {
-            return WorkshopNeeds.From(await Session.PlanAsync());
+            var plan = await Session.PlanAsync();
+            return (WorkshopNeeds.From(plan), await Task.Run(() => Manager.NativeToApprove(plan.ToApply)));
         }
         catch (OperationCanceledException)
         {
@@ -411,6 +445,7 @@
         // Not a client any more: drop the pop-up, so it can't come back by itself after a rejoin. A pop-up that is
         // running or showing its result stays, so the result (and the "host left" note) can still be read.
         if (Session.Role != SessionRole.Client && !promptRunning) workshopNeeds = null;
+        if (Session.Role != SessionRole.Client) (approving, afterApproval) = (null, null);
         // Hosting started: look up the addresses to share.
         if (Session.Role == SessionRole.Host && prevRole != SessionRole.Host)
         {
@@ -608,7 +643,7 @@
         </button>;
 
     // One player's mods against the host's: the title row, the five count tiles (each filters the list) and the list.
-    RenderFragment Comparison(DiffResult diff, string name, string? note, PlayerStatus st, string stText, string who)
+    RenderFragment Comparison(DiffResult diff, string name, string? note, PlayerStatus st, string stText, string who, IReadOnlySet<string>? unapproved = null)
     {
         var sum = DiffSummary.From(diff);
         return @<div class="cmp-card">
@@ -629,7 +664,7 @@
                 @Tile("order", "order", sum.OutOfOrder, "")
                 @Tile("dlc", "DLC", sum.DlcDiffs, "", "DLC differences, for information: they don't count against a match")
             </div>
-            <DiffView Diff="diff" Who="@who" Kind="@kind" />
+            <DiffView Diff="diff" Who="@who" Kind="@kind" Unapproved="unapproved" />
         </div>;
     }
 

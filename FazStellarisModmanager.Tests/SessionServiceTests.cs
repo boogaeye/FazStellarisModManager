@@ -117,12 +117,35 @@ public class SessionServiceTests
         await host.Session.HostAsync(0);
         await client.Session.JoinAsync("127.0.0.1", host.Session.HostPort!.Value);
 
-        await client.Session.MatchHostAsync();
+        var plan = await client.Session.MatchHostAsync();
 
         Assert.Equal(new[] { "mod/local.mod" }, DlcLoadFile.Read(client.Fake.UserDir).EnabledMods);
         Assert.Contains("Nat (code not approved)", client.Session.LastLauncherWarning);
         Assert.False(File.Exists(Path.Combine(client.Fake.UserDir, "snl", "approved.json")));
         Assert.False(client.Session.MyDiff!.IsMatch);
+        Assert.Equal("Nat", Assert.Single(plan.NativeOff).Entry.Name);
+        Assert.Same(plan, client.Session.LastPlan);
+        Assert.False(plan.IsComplete);
+    }
+
+    [Fact]
+    public async Task Approving_the_plans_native_mods_first_lets_match_host_complete()
+    {
+        await using var host = new Rig("Hosty", "[\"mod/local.mod\",\"mod/nat.mod\"]");
+        await using var client = new Rig("Cli", "[\"mod/local.mod\"]");
+        AddNativeMod(host, "code");
+        AddNativeMod(client, "code");
+        await host.Session.HostAsync(0);
+        await client.Session.JoinAsync("127.0.0.1", host.Session.HostPort!.Value);
+
+        var pending = client.Manager.NativeToApprove((await client.Session.PlanAsync()).ToApply);
+        Assert.Equal("Nat", Assert.Single(pending).Entry.Name);
+        client.Manager.ApproveNative(pending);
+        var plan = await client.Session.MatchHostAsync();
+
+        Assert.True(plan.IsComplete);
+        Assert.True(client.Session.MyDiff!.IsMatch);
+        Assert.Empty(client.Manager.NativeToApprove(plan.ToApply));
     }
 
     [Fact]

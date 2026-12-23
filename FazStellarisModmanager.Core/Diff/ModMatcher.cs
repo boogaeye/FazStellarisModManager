@@ -47,6 +47,10 @@ public sealed class ModIdentity
     public static ModIdentity Of(InstalledMod m) =>
         new(m.Key, ModMatcher.WorkshopIdOf(m.Key, m.RemoteId), ModMatcher.NormalizeName(m.Name));
 
+    /// <summary>The host's mod of a comparison (its key, Workshop id and name).</summary>
+    public static ModIdentity Of(UnitDiff u) =>
+        new(u.Key, ModMatcher.WorkshopIdOf(u.Key, u.RemoteId), ModMatcher.NormalizeName(u.Name));
+
     public static ModIdentity Of(ModListEntry e) =>
         new(e.Key, ModMatcher.WorkshopIdOf(e.Key, e.RemoteId), ModMatcher.NormalizeName(e.Name));
 }

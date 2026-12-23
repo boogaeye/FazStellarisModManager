@@ -524,7 +524,7 @@
         List<NativeModStatus>? pending = null;
         Run(() =>
         {
-            pending = Manager.CheckNative(Build()).Where(s => s.Status == NativeStatus.NeedsApproval).ToList();
+            pending = Manager.NativeToApprove(Build());
             return null;
         });
         if (pending is null) return; // the check failed: Run put the error in the status
