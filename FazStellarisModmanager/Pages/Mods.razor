@@ -9,6 +9,7 @@
 @inject SessionService Session
 @inject AddonService Addons
 @inject DeveloperMode DevMode
+@inject ZipInstallService Install
 
 @{
     var workshopIds = WorkshopIdsInList();
@@ -260,8 +261,27 @@
         if (!openConflicts.Remove(e)) openConflicts.Add(e);
     }
 
+    int installVersion, installListVersion; // the zip installs and additions to the list this page has shown
+
+    // Mods installed from a dropped zip: the library was read again, or its new mods were added to the list.
+    void OnZipInstall() => _ = InvokeAsync(() =>
+    {
+        if (Install.Version != installVersion) LibraryChanged();
+        else if (Install.ListVersion != installListVersion)
+        {
+            confirmEmpty = false;
+            posVersion++;
+            ScheduleConflicts();
+        }
+        else return;
+        (installVersion, installListVersion) = (Install.Version, Install.ListVersion);
+        StateHasChanged();
+    });
+
     protected override async Task OnInitializedAsync()
     {
+        (installVersion, installListVersion) = (Install.Version, Install.ListVersion);
+        Install.Changed += OnZipInstall;
         status = "Scanning mods…";
         error = false;
         busy = true;
@@ -461,6 +481,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        Install.Changed -= OnZipInstall;
         iconRun?.Cancel();
         iconRun?.Dispose();
         conflictRun?.Cancel();

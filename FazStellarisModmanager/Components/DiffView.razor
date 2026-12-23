@@ -113,7 +113,7 @@
                             }
                             @if (u.Status == UnitStatus.Missing && Unapproved?.Contains(u.Key) == true)
                             {
-                                <span class="muted small">Installed, but its code isn't approved. Click Match host to approve it.</span>
+                                <span class="muted small unapproved">Installed, but its code isn't approved. Click Match host to approve it.</span>
                             }
                             @if (u.Match != MatchKind.Key && u.MineKey is { } mineKey)
                             {

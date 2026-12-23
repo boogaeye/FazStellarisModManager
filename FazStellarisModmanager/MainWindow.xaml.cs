@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Windows;
+using FazStellarisModmanager.Core.Install;
 using FazStellarisModmanager.Core.Native;
 using FazStellarisModmanager.Core.Session;
+using FazStellarisModmanager.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FazStellarisModmanager;
@@ -23,6 +25,8 @@ public partial class MainWindow : Window
         _provider.GetRequiredService<DeveloperMode>().CleanUp();
         Resources.Add("services", _provider);
         InitializeComponent();
+        browser.BlazorWebViewInitialized += (_, e) =>
+            FileDrop.Attach(e.WebView.CoreWebView2, files => _ = _provider.GetRequiredService<ZipInstallService>().DropAsync(files));
         Closing += OnClosing;
     }
 

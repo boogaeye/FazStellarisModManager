@@ -27,9 +27,13 @@
             </ErrorContent>
         </ErrorBoundary>
     </main>
-    @* The update prompt is optional: if it ever throws, hide it rather than take the page down. *@
+    @* The update and install prompts are optional: if one ever throws, hide it rather than take the page down. *@
     <ErrorBoundary>
         <ChildContent><UpdatePrompt /></ChildContent>
+        <ErrorContent></ErrorContent>
+    </ErrorBoundary>
+    <ErrorBoundary>
+        <ChildContent><InstallPrompt /></ChildContent>
         <ErrorContent></ErrorContent>
     </ErrorBoundary>
 </div>
