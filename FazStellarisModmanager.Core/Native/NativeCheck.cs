@@ -12,13 +12,13 @@ public enum NativeStatus
 {
     /// <summary>No native folder.</summary>
     NotNative,
-    /// <summary>The dll is approved.</summary>
+    /// <summary>The code (dll or C# assembly) is approved.</summary>
     Ok,
-    /// <summary>The dll is new or has changed since it was approved.</summary>
+    /// <summary>The code is new or has changed since it was approved.</summary>
     NeedsApproval,
     /// <summary>A Workshop mod: Steam updates it silently, so its code is never loaded.</summary>
     Workshop,
-    /// <summary>mod.json cannot be used or the dll is missing.</summary>
+    /// <summary>mod.json cannot be used or the code file is missing.</summary>
     Broken,
     /// <summary>The manager uses another user folder than the loader reads.</summary>
     UserDirOverride,
@@ -47,7 +47,7 @@ public static class NativeCheck
         if (!userDirIsDefault) return (NativeStatus.UserDirOverride, "native mods need the default user folder");
         if (workshop) return (NativeStatus.Workshop, "code in Workshop mods is not supported");
         if (info.Manifest is null || info.Sha256 is null) return (NativeStatus.Broken, info.Error ?? "the native folder is broken");
-        return NativeApprovals.Allows(approvals, descriptorRel, info.Manifest.Dll, info.Sha256)
+        return NativeApprovals.Allows(approvals, descriptorRel, info.Manifest.CodeFile, info.Sha256)
             ? (NativeStatus.Ok, null)
             : (NativeStatus.NeedsApproval, "code not approved");
     }

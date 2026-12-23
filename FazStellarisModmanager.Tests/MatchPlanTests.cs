@@ -139,7 +139,7 @@ public class MatchPlanTests
     }
 
     [Fact]
-    public void Missing_dlcs_are_reported_and_make_the_plan_incomplete()
+    public void Missing_dlcs_are_reported_but_the_plan_is_still_complete()
     {
         var host = new ModList("Host list", [], []);
         var diff = Diff() with { Dlcs = [Dlc("dlc:dlc003", UnitStatus.Missing)] };
@@ -147,7 +147,7 @@ public class MatchPlanTests
         var plan = MatchPlan.Create(host, diff, [], TestSnapshots.Machine("M"));
 
         Assert.Equal(new[] { "dlc:dlc003" }, plan.NeedsDlc.Select(u => u.Key));
-        Assert.False(plan.IsComplete);
+        Assert.True(plan.IsComplete);
     }
 
     static InstalledMod Inst(string key, string rel, string name, string? remoteId) =>

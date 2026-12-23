@@ -8,7 +8,9 @@ using FazStellarisModmanager.Core.Addons;
 using FazStellarisModmanager.Core.Conflicts;
 using FazStellarisModmanager.Core.Library;
 using FazStellarisModmanager.Core.Events;
+using FazStellarisModmanager.Core.Install;
 using FazStellarisModmanager.Core.Lists;
+using FazStellarisModmanager.Core.Native;
 using FazStellarisModmanager.Core.Saves;
 using FazStellarisModmanager.Core.Session;
 using FazStellarisModmanager.Core.Technology;
@@ -48,7 +50,18 @@ public static class AppServices
                 EffectiveAddons = () => sp.GetRequiredService<AddonService>().EffectiveFor(sp.GetRequiredService<SessionService>()),
             };
         });
+        services.AddSingleton(sp => new DeveloperMode(sp.GetRequiredService<ModManagerService>()));
         services.AddSingleton(sp => new AddonService(sp.GetRequiredService<ModManagerService>()));
+        services.AddSingleton(sp => new ZipInstallService(sp.GetRequiredService<ModManagerService>(), RecycleBin.Send)
+        {
+            ApprovesCode = () => sp.GetRequiredService<DeveloperMode>().IsOn,
+            AfterInstall = () =>
+            {
+                sp.GetRequiredService<ModIconCache>().Refresh();
+                sp.GetRequiredService<ModFileCache>().Clear();
+                sp.GetRequiredService<AddonService>().InvalidateCatalog();
+            },
+        });
         services.AddSingleton(sp => new DiploEnricher(sp.GetRequiredService<ModManagerService>()));
         services.AddSingleton(sp => new LiveResourceService(sp.GetRequiredService<ModManagerService>()));
         services.AddSingleton(sp =>

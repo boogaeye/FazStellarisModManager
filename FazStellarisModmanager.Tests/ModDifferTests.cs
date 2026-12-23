@@ -38,6 +38,43 @@ public class ModDifferTests
     }
 
     [Fact]
+    public void Dot_folders_and_git_files_do_not_make_a_mod_different()
+    {
+        var target = Machine("v4.4", Unit("ugc:1", 1, ("common/a.txt", "1"), (".git/HEAD", "h"), (".gitignore", "i")));
+        var mine = Machine("v4.4", Unit("ugc:1", 1, ("common/a.txt", "1"), ("gfx/.idea/w.xml", "w")));
+
+        var r = ModDiffer.Diff(target, mine);
+
+        var mod = Assert.Single(r.Mods);
+        Assert.Equal(UnitStatus.Ok, mod.Status);
+        Assert.Null(mod.Files);
+        Assert.True(r.IsMatch);
+    }
+
+    [Fact]
+    public void Mods_still_pair_by_their_files_when_only_one_is_a_repository()
+    {
+        var target = Machine("v4.4", Unit("local:a.mod", 1, ("common/a.txt", "1"), (".git/HEAD", "h")));
+        var mine = Machine("v4.4", Unit("local:b.mod", 1, ("common/a.txt", "1")));
+
+        var mod = Assert.Single(ModDiffer.Diff(target, mine).Mods);
+
+        Assert.Equal((UnitStatus.Ok, MatchKind.Files), (mod.Status, mod.Match));
+    }
+
+    [Fact]
+    public void Dlc_differences_are_listed_but_still_match()
+    {
+        var target = Machine("v4.4", Unit("ugc:1", 1));
+        var mine = Machine("v4.4", Unit("ugc:1", 1)) with { Dlcs = [] };
+
+        var r = ModDiffer.Diff(target, mine);
+
+        Assert.Equal(UnitStatus.Missing, Assert.Single(r.Dlcs).Status);
+        Assert.True(r.IsMatch);
+    }
+
+    [Fact]
     public void Reports_content_mismatch_with_file_details()
     {
         var target = Machine("v4.4", Unit("ugc:1", 1, ("same", "s"), ("changed", "1"), ("only_target", "t")));

@@ -41,6 +41,24 @@ public class SnapshotScannerTests
     }
 
     [Fact]
+    public async Task Dot_folders_and_git_files_are_left_out_of_folder_and_zip_mods()
+    {
+        using var fake = new FakeInstall();
+        fake.Write("user/mod/local/.git/HEAD", "ref");
+        fake.Write("user/mod/local/.gitignore", "bin");
+        fake.Write("user/mod/zipped.mod", "name=\"Zipped\"\narchive=\"mod/zipped.zip\"\n");
+        using (var zip = System.IO.Compression.ZipFile.Open(Path.Combine(fake.UserDir, "mod", "zipped.zip"), System.IO.Compression.ZipArchiveMode.Create))
+            foreach (var name in new[] { "common/z.txt", ".git/HEAD", ".gitignore" })
+                using (var w = new StreamWriter(zip.CreateEntry(name).Open())) w.Write(name);
+        fake.Write("user/dlc_load.json", "{\"disabled_dlcs\":[],\"enabled_mods\":[\"mod/local.mod\",\"mod/zipped.mod\"]}");
+
+        var snap = await SnapshotScanner.ScanAsync(fake.UserDir, fake.GameDir, "PC1", HashCache.InMemory());
+
+        Assert.Equal(["common/y.txt"], snap.Mods[0].Files.Select(f => f.Path));
+        Assert.Equal(["common/z.txt"], snap.Mods[1].Files.Select(f => f.Path));
+    }
+
+    [Fact]
     public async Task Disabled_dlc_is_skipped()
     {
         using var fake = new FakeInstall();

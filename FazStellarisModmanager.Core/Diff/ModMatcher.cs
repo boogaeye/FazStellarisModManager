@@ -47,6 +47,10 @@ public sealed class ModIdentity
     public static ModIdentity Of(InstalledMod m) =>
         new(m.Key, ModMatcher.WorkshopIdOf(m.Key, m.RemoteId), ModMatcher.NormalizeName(m.Name));
 
+    /// <summary>The host's mod of a comparison (its key, Workshop id and name).</summary>
+    public static ModIdentity Of(UnitDiff u) =>
+        new(u.Key, ModMatcher.WorkshopIdOf(u.Key, u.RemoteId), ModMatcher.NormalizeName(u.Name));
+
     public static ModIdentity Of(ModListEntry e) =>
         new(e.Key, ModMatcher.WorkshopIdOf(e.Key, e.RemoteId), ModMatcher.NormalizeName(e.Name));
 }
@@ -80,13 +84,15 @@ public static class ModMatcher
     public static string NormalizeName(string? name) =>
         Spaces.Replace(Prefix.Replace(name ?? "", "", 1), " ").Trim().ToLowerInvariant();
 
-    /// <summary>SHA-1 over the sorted "path|md5" lines (lower-case, / separators); null for an empty file list.</summary>
+    /// <summary>SHA-1 over the sorted "path|md5" lines (lower-case, / separators) of the files that count (see <see cref="IgnoredPaths"/>); null when there are none.</summary>
     public static string? Fingerprint(IReadOnlyCollection<ModFile> files)
     {
-        if (files.Count == 0) return null;
         var lines = files
+            .Where(f => !IgnoredPaths.IsIgnored(f.Path ?? ""))
             .Select(f => (f.Path ?? "").Replace((char)92, '/').ToLowerInvariant() + "|" + (f.Md5 ?? "").ToLowerInvariant())
-            .Order(StringComparer.Ordinal);
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        if (lines.Count == 0) return null;
         return Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(string.Join((char)10, lines))));
     }
 

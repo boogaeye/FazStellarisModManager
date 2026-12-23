@@ -5,6 +5,7 @@
 @inject ModManagerService Manager
 @inject EditedModList State
 @inject SessionService Session
+@inject DeveloperMode DevMode
 
 @{
     var readOnly = ReadOnly;
@@ -652,6 +653,7 @@
         {
             try
             {
+                if (DevMode.IsOn) DevMode.ToAsk(list); // approves new code, as Apply on the Mods tab does then
                 var result = Manager.Apply(list);
                 var message = $"Applied {list.Mods.Count - result.NativeLeftOut} mods" + (result.AddonsApplied ? " with Faz Addons" : "") + " to dlc_load.json"
                     + (result.BackupPath is null ? "." : $" (backup: {Path.GetFileName(result.BackupPath)}).")

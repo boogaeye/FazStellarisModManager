@@ -5,7 +5,7 @@
         xmlns:local="clr-namespace:FazStellarisModmanager"
         Title="Faz Stellaris Mod Manager" Height="800" Width="1280" MinWidth="1000" MinHeight="600">
     <Grid>
-        <blazor:BlazorWebView HostPage="wwwroot\index.html" Services="{DynamicResource services}">
+        <blazor:BlazorWebView x:Name="browser" HostPage="wwwroot\index.html" Services="{DynamicResource services}">
             <blazor:BlazorWebView.RootComponents>
                 <blazor:RootComponent Selector="#app" ComponentType="{x:Type local:Routes}" />
             </blazor:BlazorWebView.RootComponents>

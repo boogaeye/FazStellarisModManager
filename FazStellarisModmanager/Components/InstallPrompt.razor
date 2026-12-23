@@ -1,0 +1,156 @@
+@* Mods from zips dropped on the window: the question when a copy is already installed, then the result. In MainLayout, so on every tab. *@
+@implements IDisposable
+@inject ZipInstallService Install
+@inject EditedModList State
+@inject SessionService Session
+@inject DeveloperMode DevMode
+
+<div class="drop-hint" aria-hidden="true"><span>Drop a mod .zip to install it</span></div>
+
+@if (Install.Asking is { } choices)
+{
+    <div class="modal-backdrop">
+        <div class="modal install-modal" role="dialog" aria-modal="true" aria-labelledby="install-title" tabindex="-1" @ref="dialog" @onkeydown="OnKeyDown">
+            <h2 id="install-title">You already have some of these mods</h2>
+            <p class="muted">A ticked mod replaces your copy completely. The old copy goes to the Recycle Bin.</p>
+            <ul class="install-list">
+                @foreach (var choice in choices)
+                {
+                    var c = choice;
+                    <li class="@(c.State == InstallState.Kept ? "kept" : "")">
+                        <label class="inline">
+                            <input type="checkbox" checked="@selected.Contains(c)" disabled="@(c.State == InstallState.Kept)" @onchange="e => Set(c, e.Value is true)" />
+                            <span class="badge @(c.State == InstallState.New ? "workshop" : "local")">@BadgeText(c.State)</span>
+                            <span>@c.Mod.Name</span>
+                            @if (c.Mod.Version is { Length: > 0 } version)
+                            {
+                                <span class="muted small">@version</span>
+                            }
+                            @if (c.Mod.HasCode)
+                            {
+                                <span class="badge native" title="@(DevMode.IsOn ? "This mod carries a program. Developer mode is on, so Apply approves it without asking." : "This mod carries a program. Installing it does not approve it: Apply asks you.")">runs code</span>
+                            }
+                            @if (InsteadOf(c) is { } other)
+                            {
+                                <span class="small instead">@other</span>
+                            }
+                        </label>
+                        @if (c.Reason is { } reason)
+                        {
+                            <div class="muted small">@(c.State == InstallState.Kept ? "Not installed" : "Note"): @reason.</div>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (Install.Message is { } note)
+            {
+                <p class="status @(Install.IsError ? "error" : "")">@note</p>
+            }
+            <div class="modal-actions">
+                <button @onclick="Install.Dismiss">Cancel</button>
+                <button class="primary" disabled="@(selected.Count == 0)" @onclick="Confirm">Install @selected.Count @(selected.Count == 1 ? "mod" : "mods")</button>
+            </div>
+        </div>
+    </div>
+}
+else if (Install.IsBusy || Install.Message is not null)
+{
+    <div class="install-bar @(Install.IsError ? "problem" : "")" role="status">
+        <span class="grow">@(Install.IsBusy ? "Installing…" : Install.Message)@(rescan is null ? "" : " " + rescan)</span>
+        @if (!Install.IsBusy)
+        {
+            @if (Install.CanAddTo(State))
+            {
+                <button class="primary" @onclick="() => Install.AddTo(State)">Add to my list</button>
+            }
+            <button class="small" title="Close" aria-label="Close" @onclick="Install.Dismiss">✕</button>
+        }
+    </div>
+}
+
+@code {
+    readonly HashSet<ZipChoice> selected = new(ReferenceEqualityComparer.Instance);
+    IReadOnlyList<ZipChoice>? shown; // the question the ticks belong to
+    ElementReference dialog;
+    bool focus;
+    int version;
+    string? rescan; // the session's rescan after an install
+
+    protected override void OnInitialized()
+    {
+        version = Install.Version;
+        Install.Changed += OnChanged;
+    }
+
+    public void Dispose() => Install.Changed -= OnChanged;
+
+    void OnChanged() => _ = InvokeAsync(async () =>
+    {
+        if (!ReferenceEquals(shown, Install.Asking))
+        {
+            shown = Install.Asking;
+            selected.Clear();
+            foreach (var c in shown ?? [])
+                if (c.State != InstallState.Kept) selected.Add(c);
+            focus = shown is not null;
+        }
+        if (Install.IsBusy) rescan = null;
+        var installed = Install.Version != version;
+        version = Install.Version;
+        StateHasChanged();
+        if (installed) await RescanSession();
+    });
+
+    // A replaced mod may be one the session compares, so let the others see the new files, as after a Workshop update.
+    async Task RescanSession()
+    {
+        if (Session.Role == SessionRole.None || Session.IsBusy) return;
+        rescan = "Rescanning for the session…";
+        StateHasChanged();
+        try
+        {
+            await Session.RescanAsync();
+            rescan = null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            rescan = $"Rescanning for the session failed: {ex.Message}";
+        }
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus) return;
+        focus = false;
+        try { await dialog.FocusAsync(); } // so Escape closes it
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException) { /* focus is a nicety */ }
+    }
+
+    static string BadgeText(InstallState state) => state switch
+    {
+        InstallState.New => "New",
+        InstallState.Replaces => "Replaces yours",
+        _ => "Stays as it is",
+    };
+
+    // What goes when that is not plain from the mod's own name.
+    static string? InsteadOf(ZipChoice c) =>
+        c.State != InstallState.Replaces ? null
+        : c.Replaces is null ? $"instead of the folder \"{c.Mod.Folder}\""
+        : string.Equals(c.Replaces.Trim(), c.Mod.Name.Trim(), StringComparison.OrdinalIgnoreCase) ? null
+        : $"instead of your \"{c.Replaces}\"";
+
+    void Set(ZipChoice c, bool on)
+    {
+        if (on) selected.Add(c);
+        else selected.Remove(c);
+    }
+
+    Task Confirm() => Install.InstallAsync(selected.ToList());
+
+    void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") Install.Dismiss();
+    }
+}

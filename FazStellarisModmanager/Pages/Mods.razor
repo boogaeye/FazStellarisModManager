@@ -1,5 +1,6 @@
 @page "/"
 @implements IAsyncDisposable
+@using FazStellarisModmanager.Services
 @inject IJSRuntime JS
 @inject ModManagerService Manager
 @inject ModIconCache Icons
@@ -7,6 +8,8 @@
 @inject EditedModList State
 @inject SessionService Session
 @inject AddonService Addons
+@inject DeveloperMode DevMode
+@inject ZipInstallService Install
 
 @{
     var workshopIds = WorkshopIdsInList();
@@ -85,13 +88,17 @@
                 @if (mod?.Native is { } native)
                 {
                     var (nativeStatus, nativeReason) = NativeCheck.StatusOf(mod, approvals, userDirIsDefault);
-                    <span class="badge native" title="This mod carries a program (@(native.Manifest?.Dll ?? "a dll")) that the Stellaris Native Loader runs inside the game.">Native</span>
+                    <span class="badge native" title="This mod carries a program (@(native.Manifest is null ? "a dll" : native.Manifest.IsManaged ? "C# code, " + native.Manifest.CodeFile : native.Manifest.CodeFile)) that the Stellaris Native Loader runs inside the game.">Native</span>
                     <span class="badge" title="Program code">code</span>
                     @if (native.HasContent)
                     {
                         <span class="badge" title="Game script or assets, which change the checksum">content</span>
                     }
-                    @if (nativeStatus != NativeStatus.Ok)
+                    @if (nativeStatus == NativeStatus.NeedsApproval && DevMode.IsOn)
+                    {
+                        <span class="badge" title="Developer mode is on: Apply approves this mod's code without asking.">approved on Apply</span>
+                    }
+                    else if (nativeStatus != NativeStatus.Ok)
                     {
                         <span class="badge missing" title="Apply keeps this mod out of the game, script included, because its code would not run.">off: @nativeReason</span>
                     }
@@ -109,6 +116,10 @@
                 @if (workshopId is not null)
                 {
                     <a class="button small" href="steam://url/CommunityFilePage/@workshopId" target="_blank" title="Open on the Steam Workshop">Workshop ↗</a>
+                }
+                @if (mod is not null)
+                {
+                    <button class="small" title="Open this mod's folder" aria-label="Open this mod's folder" @onclick="() => OpenFolder(mod)">📂</button>
                 }
                 <button class="small danger" title="Remove from list" @onclick="() => Remove(e)">✕</button>
             </li>
@@ -250,8 +261,27 @@
         if (!openConflicts.Remove(e)) openConflicts.Add(e);
     }
 
+    int installVersion, installListVersion; // the zip installs and additions to the list this page has shown
+
+    // Mods installed from a dropped zip: the library was read again, or its new mods were added to the list.
+    void OnZipInstall() => _ = InvokeAsync(() =>
+    {
+        if (Install.Version != installVersion) LibraryChanged();
+        else if (Install.ListVersion != installListVersion)
+        {
+            confirmEmpty = false;
+            posVersion++;
+            ScheduleConflicts();
+        }
+        else return;
+        (installVersion, installListVersion) = (Install.Version, Install.ListVersion);
+        StateHasChanged();
+    });
+
     protected override async Task OnInitializedAsync()
     {
+        (installVersion, installListVersion) = (Install.Version, Install.ListVersion);
+        Install.Changed += OnZipInstall;
         status = "Scanning mods…";
         error = false;
         busy = true;
@@ -381,6 +411,11 @@
         ScheduleConflicts();
     }
 
+    void OpenFolder(InstalledMod mod)
+    {
+        if (Explorer.Open(mod.ContentPath) is { } problem) (status, error) = (problem, true);
+    }
+
     void AddMods(IReadOnlyList<InstalledMod> mods)
     {
         adding = false;
@@ -446,6 +481,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        Install.Changed -= OnZipInstall;
         iconRun?.Cancel();
         iconRun?.Dispose();
         conflictRun?.Cancel();
@@ -518,15 +554,16 @@
     }
 
     // Mods in the list whose code is new or has changed must be approved before they may load: ask, then run the apply. Mods the
-    // user does not approve are left out by Apply itself, which says so.
+    // user does not approve are left out by Apply itself, which says so. Developer mode approves them all without asking.
     void ApproveThen(Action apply)
     {
         List<NativeModStatus>? pending = null;
         Run(() =>
         {
-            pending = Manager.CheckNative(Build()).Where(s => s.Status == NativeStatus.NeedsApproval).ToList();
+            pending = DevMode.ToAsk(Build());
             return null;
         });
+        if (DevMode.IsOn) ReloadApprovals();
         if (pending is null) return; // the check failed: Run put the error in the status
         if (pending.Count == 0) apply();
         else (approving, afterApproval) = (pending, apply);

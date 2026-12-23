@@ -1,4 +1,6 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject DeveloperMode DevMode
 
 <div class="shell">
     <nav class="tabs">
@@ -11,6 +13,10 @@
         <NavLink href="live">Live Game</NavLink>
         <NavLink href="addons">Addons</NavLink>
         <NavLink href="settings">Settings</NavLink>
+        @if (DevMode.IsOn)
+        {
+            <a class="devmode" href="settings" title="Native mods run without approval until you switch this off in Settings or close the manager">Developer mode</a>
+        }
     </nav>
     <main>
         <ErrorBoundary @ref="boundary">
@@ -21,13 +27,23 @@
             </ErrorContent>
         </ErrorBoundary>
     </main>
-    @* The update prompt is optional: if it ever throws, hide it rather than take the page down. *@
+    @* The update and install prompts are optional: if one ever throws, hide it rather than take the page down. *@
     <ErrorBoundary>
         <ChildContent><UpdatePrompt /></ChildContent>
+        <ErrorContent></ErrorContent>
+    </ErrorBoundary>
+    <ErrorBoundary>
+        <ChildContent><InstallPrompt /></ChildContent>
         <ErrorContent></ErrorContent>
     </ErrorBoundary>
 </div>
 
 @code {
     ErrorBoundary? boundary;
+
+    protected override void OnInitialized() => DevMode.Changed += OnDevModeChanged;
+
+    void OnDevModeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => DevMode.Changed -= OnDevModeChanged;
 }

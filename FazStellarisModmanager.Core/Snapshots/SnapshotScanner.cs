@@ -75,7 +75,8 @@ public static class SnapshotScanner
         {
             files = await HashAllAsync(
                 Directory.EnumerateFiles(content, "*", SearchOption.AllDirectories)
-                    .Select(f => (Path.GetRelativePath(content, f).Replace('\\', '/'), f)),
+                    .Select(f => (Rel: Path.GetRelativePath(content, f).Replace('\\', '/'), Abs: f))
+                    .Where(f => !IgnoredPaths.IsIgnored(f.Rel)),
                 cache, warn, ct);
         }
         else if (File.Exists(content) && content.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -120,7 +121,7 @@ public static class SnapshotScanner
         foreach (var e in zip.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            if (e.FullName.EndsWith('/')) continue;
+            if (e.FullName.EndsWith('/') || IgnoredPaths.IsIgnored(e.FullName)) continue;
             using var s = e.Open();
             files.Add(new ModFile(e.FullName.Replace('\\', '/'), Convert.ToHexStringLower(MD5.HashData(s)), e.Length));
         }
