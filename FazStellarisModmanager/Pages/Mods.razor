@@ -8,6 +8,7 @@
 @inject EditedModList State
 @inject SessionService Session
 @inject AddonService Addons
+@inject DeveloperMode DevMode
 
 @{
     var workshopIds = WorkshopIdsInList();
@@ -92,7 +93,11 @@
                     {
                         <span class="badge" title="Game script or assets, which change the checksum">content</span>
                     }
-                    @if (nativeStatus != NativeStatus.Ok)
+                    @if (nativeStatus == NativeStatus.NeedsApproval && DevMode.IsOn)
+                    {
+                        <span class="badge" title="Developer mode is on: Apply approves this mod's code without asking.">approved on Apply</span>
+                    }
+                    else if (nativeStatus != NativeStatus.Ok)
                     {
                         <span class="badge missing" title="Apply keeps this mod out of the game, script included, because its code would not run.">off: @nativeReason</span>
                     }
@@ -528,15 +533,16 @@
     }
 
     // Mods in the list whose code is new or has changed must be approved before they may load: ask, then run the apply. Mods the
-    // user does not approve are left out by Apply itself, which says so.
+    // user does not approve are left out by Apply itself, which says so. Developer mode approves them all without asking.
     void ApproveThen(Action apply)
     {
         List<NativeModStatus>? pending = null;
         Run(() =>
         {
-            pending = Manager.NativeToApprove(Build());
+            pending = DevMode.ToAsk(Build());
             return null;
         });
+        if (DevMode.IsOn) ReloadApprovals();
         if (pending is null) return; // the check failed: Run put the error in the status
         if (pending.Count == 0) apply();
         else (approving, afterApproval) = (pending, apply);

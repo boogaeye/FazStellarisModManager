@@ -1,6 +1,7 @@
 @page "/settings"
 @inject ModManagerService Manager
 @inject UpdateService Updates
+@inject DeveloperMode DevMode
 @using FazStellarisModmanager.Services
 @implements IDisposable
 
@@ -32,6 +33,23 @@
 {
     <p class="status @(error ? "error" : "")">@message</p>
 }
+
+<h2>Developer mode</h2>
+<div class="form">
+    <label class="inline">
+        <input type="checkbox" checked="@DevMode.IsOn" @onchange="e => SetDevMode(e.Value is true)" />
+        Developer mode, until you close the manager
+    </label>
+    <p class="muted small">For building native mods. Apply stops asking you to approve them, and the game stops checking them, until you switch this off or close the manager. Every native mod in your list then runs unchecked. Match host still asks.</p>
+    @if (DevMode.IsOn && DevMode.GameStillChecks is { } why)
+    {
+        <p class="status error">The game itself still checks approvals, so click Apply after each rebuild: @why</p>
+    }
+    @if (DevMode.GameStillUnchecked is { } left)
+    {
+        <p class="status error">The game's own check could not be turned back on, so it runs native mods without approval. Delete the line that mentions developer mode yourself. @left</p>
+    }
+</div>
 
 <h2>Updates</h2>
 <div class="form">
@@ -67,6 +85,7 @@
         {
             Manager.UpdateSettings(Manager.Settings with { GameDir = Blank(gameDir), UserDir = Blank(userDir), PlayerName = Blank(playerName) });
             detected = Manager.Resolve();
+            if (DevMode.IsOn) DevMode.TurnOn(); // the game folder may be another one now
             error = detected.GameDir is null;
             message = error ? "Saved, but no Stellaris install was found at that folder." : "Saved.";
         }
@@ -74,6 +93,12 @@
         {
             (error, message) = (true, ex.Message);
         }
+    }
+
+    void SetDevMode(bool on)
+    {
+        if (on) DevMode.TurnOn();
+        else DevMode.TurnOff();
     }
 
     RenderFragment PathLine(string label, string? path) =>

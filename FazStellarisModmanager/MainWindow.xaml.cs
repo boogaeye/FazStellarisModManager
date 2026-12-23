@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using FazStellarisModmanager.Core.Native;
 using FazStellarisModmanager.Core.Session;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,14 +19,17 @@ public partial class MainWindow : Window
 #endif
         AppServices.Register(services, Environment.GetCommandLineArgs());
         _provider = services.BuildServiceProvider();
+        // Developer mode never outlives the manager: if it crashed while that was on, the game's own check is still off.
+        _provider.GetRequiredService<DeveloperMode>().CleanUp();
         Resources.Add("services", _provider);
         InitializeComponent();
         Closing += OnClosing;
     }
 
-    // Tell the host (or clients) we are going away. The session code runs on the thread pool, so blocking briefly here is safe.
+    // Developer mode ends with the manager. Then tell the host (or clients) we are going away. The session code runs on the thread pool, so blocking briefly here is safe.
     void OnClosing(object? sender, CancelEventArgs e)
     {
+        _provider.GetRequiredService<DeveloperMode>().TurnOff();
         try
         {
             var svc = _provider.GetService<SessionService>();
