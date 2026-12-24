@@ -1,68 +1,90 @@
 # Faz Stellaris Mod Manager
 
-A Windows desktop mod manager for **Stellaris**, built for playing multiplayer with friends.
+A Windows mod manager for **Stellaris**, built for playing modded multiplayer with friends. It gets everyone onto the same mods in the same order, and shows you what those mods really do to your game.
 
-## Features
+**[Download the latest version](https://github.com/boogaeye/FazStellarisModManager/releases/latest)** (Windows 10 or 11, free)
 
-- **Mod lists:** save named lists in load order, import the current `dlc_load.json`, apply a list, and launch the game directly. Every write to `dlc_load.json` is backed up first.
-- **Install from a zip:** drop a mod's `.zip` on the window. A new mod installs at once; if you already have it, the app asks first and puts the old copy in the Recycle Bin. It never replaces a copy you develop: a git repository, or a mod whose `.mod` file points outside the Stellaris mod folder.
-- **Multiplayer sync:** one player hosts a session over direct IP (TCP) and the others join. Everyone sees which mods they are missing, have extra, or have in a different version or order than the host. **Match host** fixes the difference, and asks you to approve the host's native mods first. DLC, git files and folders starting with "." are not counted as differences.
-- **Tech tree:**
-  - every technology of a mod list, after the game's override rules, with icons;
-  - what each tech unlocks;
-  - stat bonuses, including empire-dependent job names (e.g. Bureaucrats / Priests / Managers) with their conditions;
-  - research weights, conditions and the raw definition.
-- **Whole-tree overview:** a zoomable map of all techs, with research route planning to one or more targets. You can mark techs as researched; marks are saved per mod list.
+## Install
 
-## Requirements
+1. Download `FazStellarisModManager-win-x64.zip` from the [latest release](https://github.com/boogaeye/FazStellarisModManager/releases/latest).
+2. Unzip it into a folder you own, such as `Documents\FazStellarisModManager`. Avoid `Program Files`: the app can't update itself there.
+3. Run `FazStellarisModmanager.exe`.
 
-- Windows 10 or 11
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) (to build), or the .NET 10 Desktop Runtime (to run a build)
-- Microsoft Edge WebView2 Runtime (preinstalled on Windows 11)
-- Stellaris (Steam)
+You need Stellaris on Steam. You don't need to install .NET. Windows 11 already has the Microsoft Edge WebView2 Runtime the app uses; on Windows 10 you may have to [install it](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-## Build and run
+The app isn't code-signed, so Windows may warn about an unknown publisher the first time you open it. Every download is built by GitHub from the code in this repository.
+
+Your game and Stellaris folders are found automatically. If they aren't, set them in **Settings**.
+
+## Play with friends
+
+Everyone needs the app.
+
+1. **The host** sets up their mod list, opens the **Session** tab and clicks **Start hosting**. If Windows asks about the firewall, allow the app.
+2. **Everyone else** enters the host's public IP address and port, and clicks **Join session**.
+3. Each player sees what differs from the host: mods that are missing, extra, changed or in another order.
+4. **Match host** copies the host's list and order. It can download missing Workshop mods through Steam. Mods that aren't on the Workshop have to come from the host.
+5. When everyone is ready, start the game as usual.
+
+**Can't connect?** The host has to forward the port (TCP, 27015 unless changed) on their router.
+
+## What it does
+
+- **Mods:** save mod lists, drag mods into order, and apply or launch a list in one click. Install a mod by dropping its `.zip` on the window, and update all of a list's Workshop mods at once. You get a warning when later mods overwrite most of a mod's files.
+- **Session:** compare and match mods with friends, as above.
+- **Tech:** the tech tree as your mods change it: what each tech unlocks, its bonuses, conditions and research weights. A map of the whole tree plans the route to any tech.
+- **Events:** search every event in your mod list, see what triggers it and what each option leads to.
+- **Conflicts:** which parts of a mod the game ignores because another mod replaces them, and why.
+- **Live Game:** a scoreboard of the empires in your game, and where each of your resources comes from and goes, modded ones included. It reads your saves, so it updates with each autosave. A host can share it with the players in the session.
+- **Addons:** make your own small changes without writing a mod: Galactic Market rules, new technologies, and vassal types and terms. Everyone in a session gets the host's version.
+
+## Good to know
+
+- **Close the Paradox launcher before you apply a list.** It would overwrite the list, so the app won't apply while it is open.
+- **Your files are backed up.** The app saves a copy of the game's mod list (`dlc_load.json`) each time it changes it. Backups and your own lists are in `%AppData%\FazStellarisModmanager`.
+- **Installing a mod you already have** asks first and puts the old copy in the Recycle Bin. A mod you are developing is never replaced: a git repository, or a mod whose `.mod` file points outside the Stellaris mod folder.
+- **Some differences don't count in a session:** DLC, git files and folders starting with ".".
+- **Updates:** the app checks for a new version when it starts and asks before installing it. You can turn that off in **Settings → Updates**. If it can't update itself, unzip the new version over the old folder.
+
+## Made with AI help
+
+I design and test this app. Most of the code is written with Claude, an AI assistant, and I review it. The code is public, every change goes through over 1,600 automated tests, and GitHub builds the downloads directly from this code.
+
+## For developers
+
+### Build and run
+
+You need Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
-dotnet build FazStellarisModmanager.sln -c Release
 dotnet run --project FazStellarisModmanager -c Release
-```
-
-Run the tests:
-
-```bash
 dotnet test FazStellarisModmanager.Tests
 ```
 
-The game folder and the Stellaris user folder (`Documents\Paradox Interactive\Stellaris`) are detected automatically. You can override them in **Settings**. App data (mod lists, backups, caches, research progress) lives in `%AppData%\FazStellarisModmanager`.
+A copy you build yourself doesn't update itself.
 
-## Developer mode
+### Developer mode
 
-For building native mods (mods with code for the Stellaris Native Loader). Turn it on in **Settings** and **Apply** stops asking you to approve them, and the game stops checking them, so a rebuilt mod runs at once. It ends when you switch it off or close the manager. While it is on, every native mod in your list runs unchecked. **Match host** still asks.
+For mods that carry their own code for the Stellaris Native Loader; most mods don't. The app normally asks you to approve that code. Turn on **Developer mode** in **Settings** and **Apply** stops asking, and the game stops checking, so a rebuilt mod runs at once. It ends when you switch it off or close the manager. While it is on, every native mod in your list runs unchecked. **Match host** still asks.
 
-## Installing
+### Release a new version
 
-Download `FazStellarisModManager-win-x64.zip` from the [latest release](https://github.com/boogaeye/FazStellarisModManager/releases/latest). Unzip it into a folder you own, such as `Documents\FazStellarisModManager`; avoid `Program Files`, where the app can't update itself. Then run `FazStellarisModmanager.exe`. No .NET install is needed.
-
-At startup the app checks for a newer release and asks before updating; you can say **Not now**. Turn the check off, or check by hand, in **Settings → Updates**. Updating in place only works for a copy installed from the release zip; a copy built from source is updated from source. On PCs where policy blocks PowerShell scripts, the app can't update itself: download the new zip from the release page and unzip it over the old folder.
-
-## Releasing a new version
-
-Tag the commit with the new version and push the tag:
+Set `<Version>` in `FazStellarisModmanager/FazStellarisModmanager.csproj`, commit, then tag the commit and push both:
 
 ```bash
 git tag v0.2.0
-git push origin v0.2.0
+git push origin master v0.2.0
 ```
 
-The **Release** workflow tests the code, builds a self-contained Windows x64 app stamped with that version, and publishes it as a GitHub Release with `FazStellarisModManager-win-x64.zip` attached. Installed copies offer the update the next time they start.
+GitHub Actions tests the code, builds the app and publishes the release. Installed copies offer the update the next time they start.
 
-## Project layout
+### Project layout
 
 | Project | Purpose |
 |---|---|
-| `FazStellarisModmanager` | WPF + Blazor Hybrid desktop app (UI) |
-| `FazStellarisModmanager.Core` | Game paths, mod descriptors, mod lists, hashing and diffing, session protocol, tech tree parsing |
-| `FazStellarisModmanager.Tests` | xUnit tests for Core |
+| `FazStellarisModmanager` | The desktop app (WPF + Blazor Hybrid) |
+| `FazStellarisModmanager.Core` | Everything behind it: mod lists, comparing, sessions, saves, and reading the game's files |
+| `FazStellarisModmanager.Steam` | Workshop downloads through the Steam client |
+| `FazStellarisModmanager.Tests` | Tests (xUnit) |
 
-Design specs and implementation plans are in `docs/superpowers/`.
+Design documents are in `docs/superpowers/`.
