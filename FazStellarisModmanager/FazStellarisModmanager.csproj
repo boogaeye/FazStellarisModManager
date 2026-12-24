@@ -20,7 +20,7 @@
   <ItemGroup>
     <!-- WebView.Wpf 10.x asks for WebView 10.0.0, which pulls in a vulnerable Microsoft.Extensions.Validation (GHSA-rqwp-67g9-2w53, fixed in 10.0.16). -->
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.16" />
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.110" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="10.0.130" />
   </ItemGroup>
 
   <ItemGroup>
