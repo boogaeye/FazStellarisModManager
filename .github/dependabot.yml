@@ -1,0 +1,45 @@
+# Dependabot opens a pull request when a package or a GitHub Action has a newer version.
+# Options: https://docs.github.com/code-security/reference/supply-chain-security/dependabot-options-reference
+version: 2
+
+updates:
+  # The packages the app and its tests use (NuGet)
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    # Wait a week after a release, so a broken or hijacked version is usually noticed first. Security fixes don't wait.
+    cooldown:
+      default-days: 7
+    # Stay on version 10, like the app's .NET: version 11 of the WebView packages needs .NET 11. Remove this when the app moves up.
+    ignore:
+      - dependency-name: Microsoft.AspNetCore.*
+        update-types:
+          - version-update:semver-major
+      - dependency-name: Microsoft.Data.Sqlite
+        update-types:
+          - version-update:semver-major
+    # One pull request per group. Anything else, such as the Steam package, gets its own.
+    groups:
+      microsoft:
+        patterns:
+          - Microsoft.AspNetCore.*
+          - Microsoft.Data.Sqlite
+      tests:
+        patterns:
+          - xunit*
+          - coverlet*
+          - Microsoft.NET.Test.Sdk
+
+  # The actions in .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    # softprops/action-gh-release stays out of the group: it publishes the releases, and a pull request doesn't test it.
+    groups:
+      actions:
+        patterns:
+          - actions/*
