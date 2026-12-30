@@ -25,6 +25,8 @@ else
     [Parameter] public PdxBlock? Block { get; set; }
     /// <summary>The viewer's empire; null shows the script without marks.</summary>
     [Parameter] public EmpireFacts? Facts { get; set; }
+    /// <summary>False when the block is asked of something else, e.g. in a planet's event.</summary>
+    [Parameter] public bool AboutEmpire { get; set; } = true;
     [Parameter] public string EmptyText { get; set; } = "None.";
 
     ConditionNode? _node;
@@ -39,6 +41,6 @@ else
         if (ReferenceEquals(_block, Block) && ReferenceEquals(_facts, Facts) && ReferenceEquals(_evaluator, Evaluator)) return;
         (_block, _facts, _evaluator) = (Block, Facts, Evaluator);
         _version++;
-        _node = Block is not null && Facts is not null ? Evaluator.Evaluate(Block, Facts) : null;
+        _node = Block is not null && Facts is not null ? Evaluator.Evaluate(Block, Facts, AboutEmpire) : null;
     }
 }

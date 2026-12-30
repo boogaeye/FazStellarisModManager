@@ -8,10 +8,11 @@ namespace FazStellarisModmanager.Core.Addons;
 
 /// <summary>
 /// What the Technologies addon reads from the current list: its techs (whose keys custom techs must not reuse, and which they can require),
-/// the tech icons, categories and ethics, and the modifiers a tech can give. Built from the base game and the list's mods in load order,
-/// never from Faz Addons itself. What <see cref="TechValidator"/> errors depend on (keys and icon file names) comes from the mod files
-/// alone; names, ethic icons and the modifier list are extras that differ per PC. Immutable apart from the memo of loaded tech icons;
-/// <see cref="LoadIcons"/> returns a copy with icons.
+/// the tech icons, categories and ethics, the perks, traditions, civics and origins a tech can require, and the modifiers it can give. Built
+/// from the base game and the list's mods in load order, never from Faz Addons itself. What <see cref="TechValidator"/> errors depend on
+/// (keys and icon file names) comes from the mod files alone; names, ethic icons, the modifier list and the variables are extras that differ
+/// per PC or that Apply does without. Immutable apart from the memo of loaded icons; <see cref="LoadIcons"/> returns a copy with icons,
+/// <see cref="LoadVariables"/> one with the variables.
 /// </summary>
 public sealed class TechAddonCatalog
 {
@@ -21,6 +22,12 @@ public sealed class TechAddonCatalog
     public const string FanaticPrefix = "ethic_fanatic_";
     public const string AbsolutePrefix = "ethic_absolute_";
     public const string GestaltEthic = "ethic_gestalt_consciousness";
+    public const string TraditionFolder = "common/traditions";
+    public const string TraditionTreeFolder = "common/tradition_categories";
+    public const string CivicFolder = "common/governments/civics";
+
+    // The game's name for the icon of a tradition tree.
+    const string TreeSprite = "GFX_tradition_category_icon_";
 
     // modifiers.log lists one "- key, Category: …" line per modifier after this line.
     const string LogMarker = "Printing Modifier Definitions:";
@@ -34,12 +41,18 @@ public sealed class TechAddonCatalog
     readonly Dictionary<string, TechCategoryInfo> _categories;
     readonly Dictionary<string, EthicInfo> _ethics;
     readonly Dictionary<string, ModifierInfo> _modifiers;
+    readonly Dictionary<(RequirementKind Kind, string Key), RequirementInfo> _requirements;
+    readonly ILookup<RequirementKind, RequirementInfo> _requirementsByKind;
+    readonly Dictionary<string, VariableInfo> _variables;
     readonly Func<string, string?>? _loadIcon;
+    readonly Func<RequirementInfo, string?>? _loadRequirementIcon;
     readonly ConcurrentDictionary<string, Lazy<string?>> _iconUris = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<RequirementInfo, Lazy<string?>> _requirementIconUris = new();
 
     TechAddonCatalog(IReadOnlyList<TechInfo> techs, IReadOnlyList<string> icons, IReadOnlyList<TechCategoryInfo> categories,
-        IReadOnlyList<EthicInfo> ethics, IReadOnlyList<ModifierInfo> modifiers, bool modifiersFromLog)
+        IReadOnlyList<EthicInfo> ethics, IReadOnlyList<ModifierInfo> modifiers, bool modifiersFromLog, IReadOnlyList<RequirementInfo> requirements)
     {
+        Variables = [];
         Techs = techs;
         Icons = icons;
         Categories = categories;
@@ -51,10 +64,14 @@ public sealed class TechAddonCatalog
         _categories = categories.ToDictionary(c => c.Key, StringComparer.OrdinalIgnoreCase);
         _ethics = ethics.ToDictionary(e => e.Key, StringComparer.OrdinalIgnoreCase);
         _modifiers = modifiers.ToDictionary(m => m.Key, StringComparer.OrdinalIgnoreCase);
+        _requirements = requirements.ToDictionary(r => (r.Kind, r.Key.ToLowerInvariant()));
+        _requirementsByKind = requirements.ToLookup(r => r.Kind);
+        _variables = [];
     }
 
-    // A copy with other ethics and an icon loader; everything else is shared.
-    TechAddonCatalog(TechAddonCatalog from, IReadOnlyList<EthicInfo> ethics, Func<string, string?> loadIcon)
+    // A copy with other ethics, variables and icon loaders; everything else is shared.
+    TechAddonCatalog(TechAddonCatalog from, IReadOnlyList<EthicInfo> ethics, IReadOnlyList<VariableInfo> variables, Func<string, string?>? loadIcon,
+        Func<RequirementInfo, string?>? loadRequirementIcon)
     {
         Techs = from.Techs;
         Icons = from.Icons;
@@ -67,10 +84,15 @@ public sealed class TechAddonCatalog
         _categories = from._categories;
         _ethics = ethics.ToDictionary(e => e.Key, StringComparer.OrdinalIgnoreCase);
         _modifiers = from._modifiers;
+        _requirements = from._requirements;
+        _requirementsByKind = from._requirementsByKind;
+        Variables = variables;
+        _variables = variables.ToDictionary(v => v.Name, StringComparer.OrdinalIgnoreCase);
         _loadIcon = loadIcon;
+        _loadRequirementIcon = loadRequirementIcon;
     }
 
-    public static TechAddonCatalog Empty { get; } = new([], [], [], [], [], false);
+    public static TechAddonCatalog Empty { get; } = new([], [], [], [], [], false, []);
 
     /// <summary>Every tech, in load order (each where its key was first defined).</summary>
     public IReadOnlyList<TechInfo> Techs { get; }
@@ -90,6 +112,12 @@ public sealed class TechAddonCatalog
     /// <summary>True when <see cref="Modifiers"/> come from modifiers.log (complete, with categories).</summary>
     public bool ModifiersFromLog { get; }
 
+    /// <summary>The variables scripts use, sorted by name (see <see cref="VariableNames.Find"/>); empty until <see cref="LoadVariables"/>.</summary>
+    public IReadOnlyList<VariableInfo> Variables { get; }
+
+    /// <summary>The perks, traditions, civics or origins a tech can require, in load order (each where its key was first defined).</summary>
+    public IEnumerable<RequirementInfo> Requirements(RequirementKind kind) => _requirementsByKind[kind];
+
     public TechInfo? FindTech(string key) => _techs.GetValueOrDefault(key);
 
     public bool HasIcon(string name) => _icons.Contains(name);
@@ -101,13 +129,18 @@ public sealed class TechAddonCatalog
 
     public ModifierInfo? FindModifier(string key) => _modifiers.GetValueOrDefault(key);
 
+    public RequirementInfo? FindRequirement(RequirementKind kind, string key) => _requirements.GetValueOrDefault((kind, key.ToLowerInvariant()));
+
+    public VariableInfo? FindVariable(string name) => _variables.GetValueOrDefault(name);
+
     /// <summary>Where the game writes its list of modifiers (every modifier of the mod list it last ran with).</summary>
     public static string ModifiersLogPath(string userDir) => Path.Combine(userDir, "logs", "script_documentation", "modifiers.log");
 
     /// <summary>
     /// Reads <paramref name="sources"/> (base game first, then mods in load order). Per file path the last source wins; the winning files
     /// load in file-name order and a later definition of a key wins. Techs come from common/technology/*.txt (not its subfolders), categories
-    /// from common/technology/category, ethics from common/ethics. Names come from <paramref name="loc"/>, else the key. Modifiers come from
+    /// from common/technology/category, ethics from common/ethics, and what else a tech can require from common/ascension_perks, common/traditions
+    /// and common/governments/civics (which has the origins too). Names come from <paramref name="loc"/>, else the key. Modifiers come from
     /// <paramref name="modifiersLogPath"/> when it exists and lists any, else from the localisation's mod_&lt;key&gt; names. Unreadable files are
     /// skipped with a warning.
     /// </summary>
@@ -122,17 +155,45 @@ public sealed class TechAddonCatalog
         var categories = CommonDefinitions.Load(sources, CategoryFolder, warnings, ct).Keys.Select(k => new TechCategoryInfo(k, Name(k))).ToList();
         var ethics = ReadEthics(CommonDefinitions.Load(sources, EthicsFolder, warnings, ct), Name);
         var (modifiers, fromLog) = ReadModifiers(modifiersLogPath, loc, warnings, ct);
-        return new TechAddonCatalog(techs, icons, categories, ethics, modifiers, fromLog);
+        return new TechAddonCatalog(techs, icons, categories, ethics, modifiers, fromLog, ReadRequirements(sources, loc, warnings, ct));
     }
 
+    /// <summary>A copy with the <see cref="Variables"/> of <paramref name="sources"/>. Reads every script file, so never call it on the UI thread.</summary>
+    public TechAddonCatalog LoadVariables(IReadOnlyList<ContentSource> sources, ICollection<string>? warnings = null, CancellationToken ct = default) =>
+        new(this, Ethics, VariableNames.Find(sources, warnings ?? new List<string>(), ct), _loadIcon, _loadRequirementIcon);
+
     /// <summary>
-    /// A copy with each ethic's icon (gfx/interface/icons/ethics/&lt;key&gt;.dds, decoded now; null when missing) that loads tech icons on
-    /// request (see <see cref="IconUri"/>) from <paramref name="sources"/>, which must stay open meanwhile: once they are disposed, icons not
-    /// loaded yet come back null. Does IO, so never call it on the UI thread.
+    /// A copy with each ethic's icon (gfx/interface/icons/ethics/&lt;key&gt;.dds, decoded now; null when missing) that loads the icons of techs
+    /// and requirements on request (see <see cref="IconUri"/> and <see cref="RequirementIconUriAsync"/>) from <paramref name="sources"/>, which
+    /// must stay open meanwhile: once they are disposed, icons not loaded yet come back null. <paramref name="sprites"/> are needed for the
+    /// traditions' icons. Does IO, so never call it on the UI thread.
     /// </summary>
-    public TechAddonCatalog LoadIcons(IReadOnlyList<ContentSource> sources, IconCache icons) =>
-        new(this, Ethics.Select(e => e with { IconUri = icons.DataUri(sources, new IconRef($"{EthicIconFolder}/{e.Key}.dds")) }).ToList(),
-            name => icons.DataUri(sources, name));
+    public TechAddonCatalog LoadIcons(IReadOnlyList<ContentSource> sources, IconCache icons, SpriteIndex? sprites = null)
+    {
+        string? RequirementIcon(RequirementInfo r)
+        {
+            try
+            {
+                return IconResolver.ForUnlock(r.Icon, null, IconFolder(r.Kind), r.Key, sprites ?? SpriteIndex.Empty, rel => sources.Any(s => s.Exists(rel))) is { } icon
+                    ? icons.DataUri(sources, icon) : null;
+            }
+            catch (ObjectDisposedException)
+            {
+                return null;
+            }
+        }
+        return new(this, Ethics.Select(e => e with { IconUri = icons.DataUri(sources, new IconRef($"{EthicIconFolder}/{e.Key}.dds")) }).ToList(), Variables,
+            name => icons.DataUri(sources, name), RequirementIcon);
+    }
+
+    // Below gfx/interface/icons.
+    static string IconFolder(RequirementKind kind) => kind switch
+    {
+        RequirementKind.Perk => AscensionPerks.Folder,
+        RequirementKind.Tradition => "traditions",
+        RequirementKind.Civic => "governments/civics",
+        _ => "origins",
+    };
 
     /// <summary>
     /// PNG data URI of one of the <see cref="Icons"/>, or null (unknown, undecodable, or a catalog without <see cref="LoadIcons"/>). Kept once
@@ -146,6 +207,57 @@ public sealed class TechAddonCatalog
     /// <summary><see cref="IconUri"/> on the thread pool; completes at once when the icon was loaded before.</summary>
     public Task<string?> IconUriAsync(string name) =>
         _iconUris.TryGetValue(name, out var icon) && icon.IsValueCreated ? Task.FromResult(icon.Value) : Task.Run(() => IconUri(name));
+
+    /// <summary>
+    /// PNG data URI of the icon of one of the <see cref="Requirements"/>, loaded on the thread pool and kept; null when it has none (or without
+    /// <see cref="LoadIcons"/>).
+    /// </summary>
+    public Task<string?> RequirementIconUriAsync(RequirementInfo requirement)
+    {
+        if (_loadRequirementIcon is not { } load) return Task.FromResult<string?>(null);
+        var icon = _requirementIconUris.GetOrAdd(requirement, r => new Lazy<string?>(() => load(r)));
+        return icon.IsValueCreated ? Task.FromResult(icon.Value) : Task.Run(() => icon.Value);
+    }
+
+    static List<RequirementInfo> ReadRequirements(IReadOnlyList<ContentSource> sources, Localisation? loc, ICollection<string> warnings, CancellationToken ct)
+    {
+        string Name(string folder, string key) => loc is null ? key : UnlockScanner.UnlockName(loc, folder, key);
+
+        // The last definition of each key, with its source.
+        Dictionary<string, (string Key, PdxBlock Block, string Source)> Definitions(string folder)
+        {
+            var definitions = new Dictionary<string, (string Key, PdxBlock Block, string Source)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (source, rel) in MarketCatalog.Winners(sources, folder))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (MarketCatalog.TryRead(source, rel, warnings) is not { } text) continue;
+                foreach (var e in ParadoxScriptParser.Parse(text).Entries)
+                    if (e.Value is PdxBlock block && !e.Key.Equals("inline_script", StringComparison.OrdinalIgnoreCase)) definitions[e.Key] = (e.Key, block, source.Name);
+            }
+            return definitions;
+        }
+
+        var requirements = new List<RequirementInfo>();
+        foreach (var d in Definitions("common/" + AscensionPerks.Folder).Values)
+            requirements.Add(new RequirementInfo(RequirementKind.Perk, d.Key, Name(AscensionPerks.Folder, d.Key), d.Source, d.Block.GetString("icon"),
+                AscensionPerks.IsHidden(d.Block)));
+
+        // Adopting and finishing a tree are entries without an icon of their own.
+        var treeOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tree in Definitions(TraditionTreeFolder).Values)
+            foreach (var entry in new[] { tree.Block.GetString("adoption_bonus"), tree.Block.GetString("finish_bonus") }.OfType<string>())
+                treeOf[entry] = TreeSprite + tree.Key;
+        foreach (var d in Definitions(TraditionFolder).Values)
+            requirements.Add(new RequirementInfo(RequirementKind.Tradition, d.Key, Name("traditions", d.Key), d.Source,
+                d.Block.GetString("icon") ?? treeOf.GetValueOrDefault(d.Key)));
+
+        foreach (var d in Definitions(CivicFolder).Values)
+        {
+            var kind = string.Equals(d.Block.GetString("is_origin"), "yes", StringComparison.OrdinalIgnoreCase) ? RequirementKind.Origin : RequirementKind.Civic;
+            requirements.Add(new RequirementInfo(kind, d.Key, Name("civics", d.Key), d.Source, d.Block.GetString("icon")));
+        }
+        return requirements;
+    }
 
     static List<TechInfo> ReadTechs(IReadOnlyList<ContentSource> sources, Func<string, string> name, ICollection<string> warnings, CancellationToken ct)
     {

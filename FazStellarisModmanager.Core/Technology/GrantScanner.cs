@@ -18,6 +18,9 @@ public sealed class GrantIndex
 
     public IReadOnlyList<GrantSource> For(string tech) => _byTech.TryGetValue(tech, out var list) ? list : [];
 
+    /// <summary>Every technology with each of its sources.</summary>
+    internal IEnumerable<(string Tech, GrantSource Source)> All => _byTech.SelectMany(kv => kv.Value.Select(s => (kv.Key, s)));
+
     public GameEvent? Event(string id) => _events.TryGetValue(id, out var e) ? e : null;
 
     public int EventCount => _events.Count;
@@ -123,7 +126,8 @@ public static class GrantScanner
             {
                 if (e.Value is not PdxBlock block || e.Key.StartsWith('@')) continue;
                 var id = block.GetString("key") ?? e.Key;
-                var grants = Place(finder.Find(block), EventPart.Immediate, null, techKey);
+                var hidden = folder.Equals(AscensionPerks.Folder, StringComparison.OrdinalIgnoreCase) && AscensionPerks.IsHidden(block);
+                var grants = hidden ? [] : Place(finder.Find(block), EventPart.Immediate, null, techKey);
                 objects[folder + "|" + id] = grants.Count == 0 ? null
                     : new PendingSource(UnlockScanner.KindName(folder), folder, id, UnlockScanner.UnlockName(loc, folder, id), file.Src, grants);
             }

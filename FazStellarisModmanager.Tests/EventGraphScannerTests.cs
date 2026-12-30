@@ -1,3 +1,4 @@
+using FazStellarisModmanager.Core.Conditions;
 using FazStellarisModmanager.Core.Events;
 using FazStellarisModmanager.Core.Technology;
 using FazStellarisModmanager.Tests.TestUtil;
@@ -110,6 +111,29 @@ public class EventGraphScannerTests
         var graph = EventGraphScanner.Build(s.Sources, s.Loc, s.Library);
         Assert.Empty(graph.Warnings);
         return graph;
+    }
+
+    [Fact]
+    public void Only_country_events_ask_about_the_empire()
+    {
+        using var tmp = new TempDir();
+        tmp.Write("g/events/ev.txt", """
+            namespace = ev
+            country_event = { id = ev.1 is_triggered_only = yes immediate = { country_event = { id = ev.3 } } }
+            planet_event = { id = ev.2 is_triggered_only = yes immediate = { country_event = { id = ev.3 } } }
+            country_event = { id = ev.3 is_triggered_only = yes }
+            """);
+        tmp.Write("g/common/on_actions/00.txt", "on_x = { events = { ev.3 } }");
+        tmp.Write("g/common/decisions/00.txt", "decision_x = { effect = { country_event = { id = ev.3 } } }");
+        using var source = ContentSource.FromPath("Base game", Path.Combine(tmp.Path, "g"), isBaseGame: true);
+        var checker = new ConditionEvaluator(_ => null);
+        var graph = EventGraphScanner.Build([source], Localisation.Load([source], []), ScriptLibrary.Load([source], []), conditions: checker);
+
+        Assert.Same(checker, graph.Conditions);
+        Assert.True(graph.Event("ev.1")!.IsAboutEmpire);
+        Assert.False(graph.Event("ev.2")!.IsAboutEmpire);
+        Assert.Equal(["ev.1"], graph.CallersOf("ev.3").Where(graph.IsAboutEmpire).Select(c => c.CallerId));
+        Assert.Equal(4, graph.CallersOf("ev.3").Count);
     }
 
     [Fact]

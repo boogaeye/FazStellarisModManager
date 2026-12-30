@@ -21,3 +21,17 @@ public sealed record EthicInfo(string Key, string Name, string? FanaticKey, stri
 /// list didn't come from the log. <see cref="Name"/> is the localised name (mod_&lt;key&gt;), null when there is none.
 /// </summary>
 public sealed record ModifierInfo(string Key, string? Category, string? Name);
+
+/// <summary>What a custom tech can require besides techs and ethics.</summary>
+public enum RequirementKind { Perk, Tradition, Civic, Origin }
+
+/// <summary>
+/// An ascension perk, tradition (a tree's adopt and finish entries too), civic or origin of the mod list, with its localised name (else the
+/// key) and the source of its last definition. <see cref="Icon"/> is as written (a path or sprite name), for a tree's adopt and finish
+/// entries the tree's sprite; null when there is none, and the key then names the icon. <see cref="NeverOffered"/>: a perk that is only left
+/// for old saves (its potential is always = no).
+/// </summary>
+public sealed record RequirementInfo(RequirementKind Kind, string Key, string Name, string SourceName, string? Icon = null, bool NeverOffered = false);
+
+/// <summary>A variable the scripts use, with the first source and file that does. Scripts don't say which kind of object it is on.</summary>
+public sealed record VariableInfo(string Name, string SourceName, string File);

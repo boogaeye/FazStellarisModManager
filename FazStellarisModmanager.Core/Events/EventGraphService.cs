@@ -88,7 +88,7 @@ public sealed class EventGraphService
                 try
                 {
                     var graph = await Task.Run(() => EventGraphScanner.Build(tree.Sources, tree.Database.Localisation, tree.Database.Scripts,
-                        new ProgressSink(this), ct), ct);
+                        new ProgressSink(this), ct, tree.Database.Conditions), ct);
                     _built = new Built(tree, graph);
                     if (ReferenceEquals(tree, _trees.Current) || attempt >= MaxAttempts) return graph;
                 }

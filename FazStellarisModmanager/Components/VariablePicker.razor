@@ -1,0 +1,76 @@
+@* The variable search of the Technologies editor: a row with the search input (focused when it opens) and a cancel button, then the variables
+   that the scripts of the game and the mods use. Enter picks the first match, or a typed name the list doesn't have; Escape cancels. *@
+<div class="mrow edit">
+    <input class="in" @ref="input" placeholder="Search variables by name or mod…" aria-label="Search variables" spellcheck="false"
+           @bind="search" @bind:event="oninput" @onkeydown="Key" />
+    <span class="muted small r">@Hint</span>
+    <button class="x" title="Cancel" @onclick="Close">✕</button>
+</div>
+@{
+    var found = TechnologiesView.SearchVariables(Catalog, search);
+    var typed = TypedName();
+}
+<div class="drop">
+    @foreach (var v in found.Items)
+    {
+        var name = v.Name;
+        <button class="ditem" title="@($"Used in {v.File}")" @onclick="() => Pick(name)">
+            <span class="dn mono">@name</span>
+            <span class="k">@v.SourceName</span>
+        </button>
+    }
+    @if (typed is not null)
+    {
+        <button class="ditem" @onclick="() => Pick(typed)">
+            <span class="dn">Use <span class="mono">@typed</span></span>
+            <span class="k">not in the list</span>
+        </button>
+    }
+    <div class="dnote">
+        @(search.Trim().Length == 0 ? "Type to search " : found.More > 0 ? $"… {TechnologiesView.Thousands(found.More)} more · searching " : found.Total == 0 ? "No variable matches · searching " : "Searching ")
+        @TechnologiesView.Thousands(Catalog.Variables.Count) variables found in the scripts of the game and your mods. Not listed? Type its exact name.
+    </div>
+</div>
+
+@code {
+    /// <summary>The current game's variables.</summary>
+    [Parameter, EditorRequired] public TechAddonCatalog Catalog { get; set; } = TechAddonCatalog.Empty;
+
+    /// <summary>Shown between the search and the cancel button.</summary>
+    [Parameter] public string Hint { get; set; } = "";
+
+    /// <summary>A variable name was picked.</summary>
+    [Parameter] public EventCallback<string> OnPick { get; set; }
+
+    /// <summary>The search was cancelled.</summary>
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    string search = "";
+    ElementReference input;
+
+    // A name typed into the search that the list doesn't have, offered as is (validation warns about it).
+    string? TypedName()
+    {
+        var text = search.Trim();
+        return VariableNames.IsValid(text) && Catalog.FindVariable(text) is null ? text : null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { await input.FocusAsync(); }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException or TaskCanceledException) { }
+    }
+
+    Task Pick(string name) => OnPick.InvokeAsync(name);
+
+    Task Close() => OnClose.InvokeAsync();
+
+    Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") return Close();
+        if (e.Key != "Enter") return Task.CompletedTask;
+        var first = TechnologiesView.SearchVariables(Catalog, search, max: 1).Items.FirstOrDefault()?.Name ?? TypedName();
+        return first is null ? Task.CompletedTask : Pick(first);
+    }
+}

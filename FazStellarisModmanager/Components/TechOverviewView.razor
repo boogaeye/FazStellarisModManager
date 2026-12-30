@@ -10,13 +10,18 @@
         <g transform="translate(@F(_tx) @F(_ty)) scale(@_scale.ToString("0.#####", CultureInfo.InvariantCulture))">
             <OverviewLayer Overview="Overview" Database="Database" IconUri="IconUri" IconVersion="IconVersion" SelectedKey="SelectedKey"
                            Route="Route" Targets="Targets" Researched="Researched" Detailed="_scale >= DetailScale"
-                           OnNodeClick="NodeClick" />
+                           OnNodeClick="NodeClick" ShowPerks="_showPerks" PerkIconUri="PerkIconUri" SelectedPerk="SelectedPerk" TakenPerks="TakenPerks"
+                           OnPerkClick="PerkClick" />
         </g>
     </svg>
     <div class="overview-controls" @onmousedown:stopPropagation>
         <button title="Zoom out" @onclick="() => ZoomCentre(1 / ButtonStep)">−</button>
         <button title="Zoom in" @onclick="() => ZoomCentre(ButtonStep)">+</button>
         <button title="Show the whole tree" @onclick="FitAsync">Fit</button>
+        @if (Overview.Perks.Count > 0)
+        {
+            <button class="@(_showPerks ? "on" : "")" title="Show ascension perks next to the technologies they give" @onclick="() => _showPerks = !_showPerks">Perks</button>
+        }
     </div>
 </div>
 
@@ -31,6 +36,11 @@
     [Parameter] public IReadOnlySet<string> Researched { get; set; } = new HashSet<string>();
     [Parameter] public EventCallback<string> OnSelect { get; set; }
     [Parameter] public EventCallback<string> OnToggleTarget { get; set; }
+    [Parameter] public Func<string, string?> PerkIconUri { get; set; } = _ => null;
+    /// <summary>Shown instead of <see cref="SelectedKey"/> while an ascension perk is selected.</summary>
+    [Parameter] public string? SelectedPerk { get; set; }
+    [Parameter] public IReadOnlySet<string> TakenPerks { get; set; } = new HashSet<string>();
+    [Parameter] public EventCallback<string> OnSelectPerk { get; set; }
 
     const double MinScale = 0.08, MaxScale = 2, WheelBase = 1.0015, WheelMaxStep = 1.5, ButtonStep = 1.4, DetailScale = 0.35, DragThreshold = 4, FitMargin = 0.95;
 
@@ -39,7 +49,8 @@
     double _scale = 0.3, _tx, _ty;
     double _left, _top, _width, _height;   // host rectangle in client pixels, from the last measurement
     TechOverview? _fitted;                 // the overview the view was last fitted to
-    string? _shownSelection;
+    (string? Tech, string? Perk) _shownSelection;
+    bool _showPerks = true;
     bool _centreSelection;
     bool _down;
     double _downX, _downY, _lastX, _lastY, _moved;
@@ -55,8 +66,8 @@
     protected override void OnParametersSet()
     {
         _skipRender = false; // new inputs from the parent must always render
-        if (!ReferenceEquals(_fitted, Overview) || SelectedKey == _shownSelection) return;
-        _shownSelection = SelectedKey;
+        if (!ReferenceEquals(_fitted, Overview) || (SelectedKey, SelectedPerk) == _shownSelection) return;
+        _shownSelection = (SelectedKey, SelectedPerk);
         _centreSelection = true;
     }
 
@@ -64,18 +75,26 @@
     {
         if (!ReferenceEquals(_fitted, Overview))
         {
-            _shownSelection = SelectedKey;
+            _shownSelection = (SelectedKey, SelectedPerk);
             await FitAsync();
             return;
         }
         if (!_centreSelection) return;
         _centreSelection = false;
-        if (SelectedKey is null || Overview.Find(SelectedKey) is not { } node || !await MeasureAsync()) return;
-        double sx = node.X * _scale + _tx, sy = node.Y * _scale + _ty;
-        var visible = sx >= 0 && sy >= 0
-            && sx + TechOverviewLayout.NodeWidth * _scale <= _width
-            && sy + TechOverviewLayout.NodeHeight * _scale <= _height;
-        if (visible) return;
+        // A perk stands next to each technology it gives: one of them in view is enough.
+        var places = SelectedPerk is not null
+            ? Overview.Perks.Where(p => p.PerkKey == SelectedPerk).Select(p => Overview.Find(p.TechKey)).OfType<OverviewNode>().ToList()
+            : SelectedKey is not null && Overview.Find(SelectedKey) is { } selected ? [selected] : [];
+        if (places.Count == 0 || !await MeasureAsync()) return;
+        bool Visible(OverviewNode n)
+        {
+            double sx = n.X * _scale + _tx, sy = n.Y * _scale + _ty;
+            return sx >= 0 && sy >= 0
+                && sx + TechOverviewLayout.NodeWidth * _scale <= _width
+                && sy + TechOverviewLayout.NodeHeight * _scale <= _height;
+        }
+        if (places.Any(Visible)) return;
+        var node = places[0];
         _tx = _width / 2 - (node.X + TechOverviewLayout.NodeWidth / 2) * _scale;
         _ty = _height / 2 - (node.Y + TechOverviewLayout.NodeHeight / 2) * _scale;
         StateHasChanged();
@@ -154,6 +173,9 @@
         if (_moved > DragThreshold) return Task.CompletedTask;
         return click.Args.ShiftKey ? OnToggleTarget.InvokeAsync(click.Key) : OnSelect.InvokeAsync(click.Key);
     }
+
+    Task PerkClick((string Key, MouseEventArgs Args) click) =>
+        _moved > DragThreshold ? Task.CompletedTask : OnSelectPerk.InvokeAsync(click.Key);
 
     static string F(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 

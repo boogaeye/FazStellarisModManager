@@ -64,6 +64,17 @@ public sealed class ScriptLibrary
     public PdxBlock? Inline(string path, IReadOnlyDictionary<string, string> parameters) =>
         _inline.TryGetValue(Normalize(path), out var text) ? ParadoxScriptParser.Parse(Substitute(text, parameters)) : null;
 
+    /// <summary>The script an <c>inline_script = path</c> or <c>inline_script = { script = path  PARAM = x }</c> entry stands for, or null.</summary>
+    internal PdxBlock? InlineScript(object value) => value switch
+    {
+        string path => Inline(path, new Dictionary<string, string>()),
+        PdxBlock b when b.GetString("script") is { } path => Inline(path, b.Entries
+            .Where(e => e.Value is string && !e.Key.Equals("script", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(e => e.Key, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (string)g.Last().Value, StringComparer.OrdinalIgnoreCase)),
+        _ => null,
+    };
+
     static string Normalize(string path) => path.Trim().Trim('"').Replace((char)92, '/');
 
     public static string Substitute(string text, IReadOnlyDictionary<string, string> parameters) =>

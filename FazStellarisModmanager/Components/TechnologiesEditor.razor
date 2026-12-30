@@ -72,6 +72,9 @@
     var cost = TechnologiesView.CostText(t);
     var req = TechnologiesView.Requirements(t, techs, sel, catalog);
     var mods = t.Modifiers ?? [];
+    var variables = t.Variables ?? [];
+    var playersText = variables.Count > 0 ? t.VariablesText.Trim() : "";
+    var tab = previewTab == PreviewTab.Variables && variables.Count == 0 ? PreviewTab.Technology : previewTab;
     <div class="tgrid">
         <div class="card" @key="(sel, inputsVersion)">
             <div class="sec first">
@@ -301,6 +304,13 @@
                         </div>
                     </div>
                 }
+                @foreach (var k in Enum.GetValues<RequirementKind>())
+                {
+                    var kind = k;
+                    <RequirementPicker @key="kind" Kind="kind" Tech="t" Catalog="catalog" ReadOnly="ReadOnly" Open="picker == Picker.Requirement && pickerKind == kind"
+                                       OnOpen="() => OpenRequirements(kind)" OnClose="ClosePicker" OnAdd="key => AddRequirement(sel, kind, key)"
+                                       OnRemove="key => EditTech(sel, x => TechnologiesView.RemoveRequirement(x, kind, key), now: true)" />
+                }
             </div>
 
             <div class="sec">
@@ -355,6 +365,70 @@
                 }
             </div>
 
+            <div class="sec">
+                <h4>Changes variables (each time it's researched)</h4>
+                @for (var n = 0; n < variables.Count; n++)
+                {
+                    var vi = n;
+                    var variable = variables[n];
+                    var known = catalog.FindVariable(variable.Name);
+                    @if (!ReadOnly && picker == Picker.Variable && pickerEffect == vi)
+                    {
+                        <VariablePicker @key="vi" Catalog="catalog" Hint="@TechnologiesView.VariableText(variable)" OnPick="name => PickVariable(sel, vi, name)" OnClose="ClosePicker" />
+                    }
+                    else
+                    {
+                        <div class="mrow var">
+                            <button class="mpick" title="@(ReadOnly ? variable.Name : "Change the variable")" disabled="@ReadOnly" @onclick="() => OpenPicker(Picker.Variable, vi)">
+                                <span class="mname">@variable.Name</span>
+                                <span class="mkey">@(known is null ? "not found in the scripts of the game and your mods" : $"{known.SourceName} · used in {known.File}")</span>
+                            </button>
+                            <select class="in" value="@(variable.Set ? "set" : "add")" aria-label="@($"What to do with {variable.Name}")" disabled="@ReadOnly"
+                                    @onchange="e => SetVariableKind(sel, vi, e)">
+                                <option value="add">Add</option>
+                                <option value="set">Set to</option>
+                            </select>
+                            @VariableInput(sel, vi, variable)
+                            @if (!ReadOnly)
+                            {
+                                <button class="x" title="Remove this variable" @onclick="() => EditTech(sel, x => TechnologiesView.RemoveVariable(x, vi), now: true)">✕</button>
+                            }
+                            else
+                            {
+                                <span></span>
+                            }
+                        </div>
+                    }
+                }
+                @if (variables.Count == 0 && ReadOnly)
+                {
+                    <div class="muted small">None.</div>
+                }
+                @if (!ReadOnly)
+                {
+                    @if (picker == Picker.NewVariable)
+                    {
+                        <VariablePicker Catalog="catalog" Hint="adds 1" OnPick="name => PickVariable(sel, -1, name)" OnClose="ClosePicker" />
+                    }
+                    else
+                    {
+                        <button class="ec add" @onclick="() => OpenPicker(Picker.NewVariable, -1)">＋ Add variable</button>
+                    }
+                }
+                @if (variables.Count > 0 || t.VariablesText.Length > 0)
+                {
+                    <label class="f mt8">
+                        Text players see
+                        <input class="in" value="@t.VariablesText" placeholder="Optional: shown in the technology's tooltip as you type it" disabled="@ReadOnly"
+                               @oninput="e => SetVariablesText(sel, e)" />
+                    </label>
+                }
+                <div class="muted small mt4">
+                    A variable is a number that events and mods keep for an empire; what it means is up to the mod that uses it.
+                    A technology that was already researched when you add a variable doesn't change it afterwards.
+                </div>
+            </div>
+
             @if (!ReadOnly)
             {
                 <div class="tdel">
@@ -385,7 +459,7 @@
                         </div>
                     </div>
                     <div class="gl"><span class="y">@cost.Amount</span> @cost.Text</div>
-                    @if (mods.Count > 0)
+                    @if (mods.Count > 0 || playersText.Length > 0)
                     {
                         <div class="gl">
                             @foreach (var effect in mods)
@@ -393,7 +467,15 @@
                                 var shown = TechnologiesView.Effect(effect, catalog);
                                 <div><span class="@(Math.Round(effect.Value, 4) < 0 ? "neg" : "pos")">@shown.Value</span> @shown.Name</div>
                             }
+                            @if (playersText.Length > 0)
+                            {
+                                <div>@playersText</div>
+                            }
                         </div>
+                    }
+                    else if (variables.Count > 0)
+                    {
+                        <div class="gl dim">No effects shown: players see nothing of the variables without a text</div>
                     }
                     else
                     {
@@ -403,17 +485,17 @@
                     {
                         <div class="gl">
                             <span>Requires:</span>
-                            @for (var e = 0; e < req.Ethics.Count; e++)
+                            @for (var p = 0; p < req.Parts.Count; p++)
                             {
-                                <span>@(e == 0 ? " " : " or ")</span><span class="y">@req.Ethics[e]</span>
-                            }
-                            @if (req.Ethics.Count > 0)
-                            {
-                                <span>@(" ethic")</span>
-                            }
-                            @for (var r = 0; r < req.Techs.Count; r++)
-                            {
-                                <span>@(r == 0 && req.Ethics.Count == 0 ? " " : " · ")</span><span class="y">@req.Techs[r]</span>
+                                var part = req.Parts[p];
+                                @for (var n = 0; n < part.Names.Count; n++)
+                                {
+                                    <span>@(n > 0 ? " or " : p > 0 ? " · " : " ")</span><span class="y">@part.Names[n]</span>
+                                }
+                                @if (part.Noun.Length > 0)
+                                {
+                                    <span>@(" " + part.Noun)</span>
+                                }
                             }
                         </div>
                     }
@@ -423,10 +505,12 @@
                     }
                 </div>
                 <div class="tabs2" role="tablist">
-                    <button class="@(showLoc ? "" : "on")" role="tab" aria-selected="@(showLoc ? "false" : "true")" @onclick="() => showLoc = false">Technology</button>
-                    <button class="@(showLoc ? "on" : "")" role="tab" aria-selected="@(showLoc ? "true" : "false")" @onclick="() => showLoc = true">Localisation</button>
+                    @foreach (var p in Enum.GetValues<PreviewTab>().Where(p => p != PreviewTab.Variables || variables.Count > 0))
+                    {
+                        <button class="@(p == tab ? "on" : "")" role="tab" aria-selected="@(p == tab ? "true" : "false")" @onclick="() => previewTab = p">@p</button>
+                    }
                 </div>
-                <pre class="code">@(showLoc ? text.Localisation : text.Technology)</pre>
+                <pre class="code">@(tab switch { PreviewTab.Technology => text.Technology, PreviewTab.Variables => text.Variables, _ => text.Localisation })</pre>
                 <div class="issues">
                     @if (mine.Count == 0)
                     {
@@ -451,7 +535,10 @@
     /// <summary>An edit of the shown settings; <see cref="Now"/> saves at once, else after a pause in typing.</summary>
     public sealed record SettingsEdit(Func<AddonSettings, AddonSettings> Change, bool Now);
 
-    enum Picker { None, Prerequisite, NewEffect, Effect }
+    enum Picker { None, Prerequisite, Requirement, NewEffect, Effect, NewVariable, Variable }
+
+    // The tabs under the preview, by name.
+    enum PreviewTab { Technology, Variables, Localisation }
 
     static readonly CustomTech Defaults = new("", "", "", "");
 
@@ -467,12 +554,13 @@
 
     int selected;
     bool confirmDelete;
-    bool showLoc;
+    PreviewTab previewTab;
     string iconSearch = "";
 
-    // One search at a time: a prerequisite to add, an effect to add, or the modifier of the effect at pickerEffect. The modifier searches
-    // (ModifierPicker) keep their own text and focus themselves.
+    // One search at a time: a prerequisite, a requirement of pickerKind, an effect or a variable to add, or another modifier or variable for
+    // the row at pickerEffect. All but the prerequisite search are components that keep their own text and focus themselves.
     Picker picker;
+    RequirementKind pickerKind;
     int pickerEffect = -1;
     string pickerSearch = "";
     ElementReference pickerInput;
@@ -543,11 +631,16 @@
         </span>;
     }
 
-    // An effect's value: saved while it is a number, else shown again as it is when the input is left.
-    RenderFragment ValueInput(int index, int effect, TechModifier mod)
+    RenderFragment ValueInput(int index, int effect, TechModifier mod) =>
+        NumberInput($"{mod.Key} value", mod.Value, e => SetModifierValue(index, effect, e));
+
+    RenderFragment VariableInput(int index, int at, TechVariable variable) =>
+        NumberInput($"{variable.Name} value", variable.Value, e => SetDouble(e, value => SetVariable(index, at, v => v with { Value = value }, now: false)));
+
+    // The value of an effect or variable: saved while it is a number, else shown again as it is when the input is left.
+    RenderFragment NumberInput(string label, double value, Func<ChangeEventArgs, Task> set)
     {
-        return @<input class="in num2" type="number" step="any" value="@Num(mod.Value)" aria-label="@($"{mod.Key} value")" disabled="@ReadOnly"
-                       @oninput="e => SetModifierValue(index, effect, e)" @onchange="Commit" />;
+        return @<input class="in num2" type="number" step="any" value="@Num(value)" aria-label="@label" disabled="@ReadOnly" @oninput="set" @onchange="Commit" />;
     }
 
     // The URI of a tech icon when loaded; otherwise starts loading it and re-renders shortly after it arrives.
@@ -689,16 +782,31 @@
         return EditTech(index, t => set(t, value), now: false);
     }
 
-    Task SetModifierValue(int index, int effect, ChangeEventArgs e)
+    Task SetDouble(ChangeEventArgs e, Func<double, Task> set)
     {
-        if (!double.TryParse(e.Value?.ToString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value))
-        {
-            staleInput = true;
-            return Task.CompletedTask;
-        }
-        return EditTech(index, t => t.Modifiers is { } list && effect < list.Count
+        if (double.TryParse(e.Value?.ToString()?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value)) return set(value);
+        staleInput = true;
+        return Task.CompletedTask;
+    }
+
+    Task SetModifierValue(int index, int effect, ChangeEventArgs e) =>
+        SetDouble(e, value => EditTech(index, t => t.Modifiers is { } list && effect < list.Count
             ? TechnologiesView.SetModifier(t, effect, list[effect] with { Value = value })
-            : t, now: false);
+            : t, now: false));
+
+    Task SetVariable(int index, int at, Func<TechVariable, TechVariable> edit, bool now) =>
+        EditTech(index, t => t.Variables is { } list && at < list.Count ? TechnologiesView.SetVariable(t, at, edit(list[at])) : t, now);
+
+    Task SetVariableKind(int index, int at, ChangeEventArgs e)
+    {
+        var set = e.Value?.ToString() == "set";
+        return SetVariable(index, at, v => v with { Set = set }, now: true);
+    }
+
+    Task SetVariablesText(int index, ChangeEventArgs e)
+    {
+        var text = e.Value?.ToString() ?? "";
+        return EditTech(index, t => t with { VariablesText = text }, now: false);
     }
 
     // A number input was left or Enter was pressed: if its text was rejected, show the value in force again.
@@ -722,6 +830,25 @@
         picker = Picker.None;
         pickerEffect = -1;
         pickerSearch = "";
+    }
+
+    void OpenRequirements(RequirementKind kind)
+    {
+        OpenPicker(Picker.Requirement, -1);
+        pickerKind = kind;
+    }
+
+    Task AddRequirement(int index, RequirementKind kind, string key)
+    {
+        ClosePicker();
+        return EditTech(index, t => TechnologiesView.AddRequirement(t, kind, key), now: true);
+    }
+
+    // Picks another variable for the row at at, or adds one that goes up by 1 (at -1).
+    Task PickVariable(int index, int at, string name)
+    {
+        ClosePicker();
+        return at < 0 ? EditTech(index, t => TechnologiesView.AddVariable(t, name), now: true) : SetVariable(index, at, v => v with { Name = name }, now: true);
     }
 
     // Picks a modifier for the effect at effect, or adds an effect with value 1 (effect -1).

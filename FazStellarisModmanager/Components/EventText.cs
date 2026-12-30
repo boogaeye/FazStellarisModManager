@@ -10,9 +10,9 @@ public static class EventText
     public static string Percent(double chance) => (chance * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
 
     /// <summary>" · 25% for you" when every modifier is decided, else " · base 20%" from the base weights, else "".</summary>
-    public static string PickSummary(WeightedPick pick, EventGraph graph, EmpireFacts? facts)
+    public static string PickSummary(EventCall call, WeightedPick pick, EventGraph graph, EmpireFacts? facts)
     {
-        if (facts is not null && WeightedChance.Chances(pick, graph.Conditions, facts) is { } chances)
+        if (facts is not null && WeightedChance.Chances(pick, graph.Conditions, facts, graph.IsAboutEmpire(call)) is { } chances)
             return " · " + Percent(chances[pick.Index]) + " for you";
         return pick.BaseChance is { } b ? " · base " + Percent(b) : "";
     }

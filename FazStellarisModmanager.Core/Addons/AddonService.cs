@@ -143,12 +143,12 @@ public sealed class AddonService
             var loc = Localisation.Load(sources, warnings);
             var catalog = MarketCatalog.Build(sources, loc, warnings, ct);
             Report("Reading technologies…", force: false);
-            var techs = TechAddonCatalog.Build(sources, loc, TechAddonCatalog.ModifiersLogPath(paths.UserDir), warnings, ct);
+            var techs = TechAddonCatalog.Build(sources, loc, TechAddonCatalog.ModifiersLogPath(paths.UserDir), warnings, ct).LoadVariables(sources, warnings, ct);
             Report("Reading subject agreements…", force: false);
             var sprites = SpriteIndex.Build(sources, warnings, ct);
             var vassal = VassalCatalog.Build(sources, loc, warnings, ct, sprites);
             Report("Loading icons…", force: false);
-            return (catalog.LoadIcons(sources, sprites, _icons), techs.LoadIcons(sources, _icons), vassal.LoadIcons(sources, _icons), sources,
+            return (catalog.LoadIcons(sources, sprites, _icons), techs.LoadIcons(sources, _icons, sprites), vassal.LoadIcons(sources, _icons), sources,
                 GameVersion.Read(gameDir));
         }
         catch

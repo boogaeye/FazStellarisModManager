@@ -8,8 +8,8 @@ public class ConditionEvaluatorTests
 {
     static HashSet<string> Set(params string[] items) => new(items, StringComparer.OrdinalIgnoreCase);
 
-    static EmpireFacts Facts(bool isPlayer = true, string? origin = "origin_default", string? authority = "auth_democratic", string type = "default") =>
-        new(Set("tech_a"), Set("my_flag"), Set("global_one"), Set("ap_x"), Set("tr_y"), Set("civic_z"), Set("ethic_militarist"),
+    static EmpireFacts Facts(bool isPlayer = true, string? origin = "origin_default", string? authority = "auth_democratic", string type = "default", string ethic = "ethic_militarist") =>
+        new(Set("tech_a"), Set("my_flag"), Set("global_one"), Set("ap_x"), Set("tr_y"), Set("civic_z"), Set(ethic),
             origin, authority, type, Set("Utopia"), isPlayer);
 
     static ConditionNode Eval(string script, EmpireFacts? facts = null, string? scripted = null)
@@ -98,22 +98,56 @@ public class ConditionEvaluatorTests
         Assert.Equal(Truth.True, R("has_technology = TECH_A"));
     }
 
+    // As the game's 00_scripted_triggers.txt defines them.
+    const string KindsOfEmpire = """
+        is_regular_empire = {
+            OR = { is_country_type = default is_country_type = fallen_empire is_country_type = awakened_fallen_empire }
+            NOT = { has_ethic = ethic_gestalt_consciousness }
+        }
+        is_fallen_empire = { OR = { is_country_type = fallen_empire is_country_type = awakened_fallen_empire } }
+        is_gestalt = { has_ethic = ethic_gestalt_consciousness }
+        is_machine_empire = { has_authority = auth_machine_intelligence }
+        is_hive_empire = { has_authority = auth_hive_mind }
+        """;
+
+    [Fact]
+    public void Kinds_of_empire_are_what_the_files_say()
+    {
+        static Truth Is(string script, EmpireFacts? facts = null) => R(script, facts, KindsOfEmpire);
+        var machines = Facts(authority: "auth_machine_intelligence", ethic: "ethic_gestalt_consciousness");
+        var hive = Facts(authority: "auth_hive_mind", ethic: "ethic_gestalt_consciousness");
+        Assert.Equal(Truth.True, Is("is_regular_empire = yes"));
+        Assert.Equal(Truth.False, Is("is_regular_empire = no"));
+        Assert.Equal(Truth.True, Is("is_regular_empire = yes", Facts(type: "fallen_empire")));
+        Assert.Equal(Truth.False, Is("is_regular_empire = yes", machines));
+        Assert.Equal(Truth.False, Is("is_regular_empire = yes", hive));
+        Assert.Equal(Truth.True, Is("is_gestalt = yes", machines));
+        Assert.Equal(Truth.True, Is("is_gestalt = yes", hive));
+        Assert.Equal(Truth.True, Is("is_gestalt = no"));
+        Assert.Equal(Truth.False, Is("is_fallen_empire = yes"));
+        Assert.Equal(Truth.True, Is("is_fallen_empire = no"));
+        Assert.Equal(Truth.True, Is("is_fallen_empire = yes", Facts(type: "awakened_fallen_empire")));
+        Assert.Equal(Truth.False, Is("is_machine_empire = yes"));
+        Assert.Equal(Truth.True, Is("is_machine_empire = yes", machines));
+        Assert.Equal(Truth.True, Is("is_hive_empire = yes", hive));
+    }
+
+    [Theory]
+    [InlineData("is_regular_empire")]
+    [InlineData("is_fallen_empire")]
+    [InlineData("is_gestalt")]
+    [InlineData("is_machine_empire")]
+    [InlineData("is_hive_empire")]
+    public void A_mod_can_say_otherwise_and_without_a_definition_nothing_is_known(string trigger)
+    {
+        Assert.Equal(Truth.True, R($"{trigger} = yes", null, $"{trigger} = {{ has_technology = tech_a }}"));
+        Assert.Equal(Truth.False, R($"{trigger} = yes", null, $"{trigger} = {{ has_technology = nope }}"));
+        Assert.Equal(Truth.Unknown, R($"{trigger} = yes"));
+    }
+
     [Fact]
     public void Boolean_triggers_and_no_negation()
     {
-        Assert.Equal(Truth.True, R("is_regular_empire = yes"));
-        Assert.Equal(Truth.False, R("is_regular_empire = no"));
-        Assert.Equal(Truth.False, R("is_fallen_empire = yes"));
-        Assert.Equal(Truth.True, R("is_fallen_empire = no"));
-        Assert.Equal(Truth.True, R("is_fallen_empire = yes", Facts(type: "awakened_fallen_empire")));
-        Assert.Equal(Truth.True, R("is_fallen_empire = yes", Facts(type: "fallen_empire")));
-        Assert.Equal(Truth.False, R("is_regular_empire = yes", Facts(type: "fallen_empire")));
-        Assert.Equal(Truth.False, R("is_machine_empire = yes"));
-        Assert.Equal(Truth.True, R("is_machine_empire = yes", Facts(authority: "auth_machine_intelligence")));
-        Assert.Equal(Truth.True, R("is_hive_empire = yes", Facts(authority: "auth_hive_mind")));
-        Assert.Equal(Truth.True, R("is_gestalt = yes", Facts(authority: "auth_hive_mind")));
-        Assert.Equal(Truth.True, R("is_gestalt = yes", Facts(authority: "auth_machine_intelligence")));
-        Assert.Equal(Truth.True, R("is_gestalt = no"));
         Assert.Equal(Truth.False, R("is_ai = yes"));
         Assert.Equal(Truth.True, R("is_ai = no"));
         Assert.Equal(Truth.True, R("is_ai = yes", Facts(isPlayer: false)));

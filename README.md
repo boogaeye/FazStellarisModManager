@@ -32,11 +32,11 @@ Everyone needs the app.
 
 - **Mods:** save mod lists, drag mods into order, and apply or launch a list in one click. Install a mod by dropping its `.zip` on the window, and update all of a list's Workshop mods at once. You get a warning when later mods overwrite most of a mod's files.
 - **Session:** compare and match mods with friends, as above.
-- **Tech:** the tech tree as your mods change it: what each tech unlocks, its bonuses, conditions and research weights. A map of the whole tree plans the route to any tech.
+- **Tech:** the tech tree as your mods change it: what each tech unlocks, its bonuses, conditions and research weights. Conditions are checked against your save. Ascension perks that give techs are shown with what they need and what they give. A map of the whole tree plans the route to any tech.
 - **Events:** search every event in your mod list, see what triggers it and what each option leads to.
 - **Conflicts:** which parts of a mod the game ignores because another mod replaces them, and why.
 - **Live Game:** a scoreboard of the empires in your game, and where each of your resources comes from and goes, modded ones included. It reads your saves, so it updates with each autosave. A host can share it with the players in the session.
-- **Addons:** make your own small changes without writing a mod: Galactic Market rules, new technologies, and vassal types and terms. Everyone in a session gets the host's version.
+- **Addons:** make your own small changes without writing a mod: Galactic Market rules, new technologies, and vassal types and terms. A new technology can give bonuses or change a mod's variables, and can require ascension perks, traditions, civics or origins. Everyone in a session gets the host's version.
 
 ## Good to know
 

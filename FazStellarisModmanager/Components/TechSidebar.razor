@@ -117,6 +117,14 @@
         {
             var g = Grants[i];
             var index = i;
+            if (g.KindFolder == AscensionPerks.Folder && Database.Perk(g.Id) is { } perk)
+            {
+                <div class="gsrc perk">
+                    <div><span class="gbadge @GrantText.BadgeClass(g.Grants)">@GrantText.Badge(g.Grants)</span> <span class="muted small">when you take this perk</span></div>
+                    <PerkTile Perk="perk" Tree="Tree" Taken="@(Facts?.Perks.Contains(perk.Key) == true)" Wide="true" OnSelect="OnSelectPerk" />
+                </div>
+                continue;
+            }
             <div class="gsrc">
                 <span class="gbadge @GrantText.BadgeClass(g.Grants)">@GrantText.Badge(g.Grants)</span>
                 @if (g.IsEvent)
@@ -266,6 +274,7 @@
     [Parameter, EditorRequired] public TechDatabase Database { get; set; } = default!;
     [Parameter, EditorRequired] public TechTreeService Tree { get; set; } = default!;
     [Parameter] public EventCallback<string> OnSelect { get; set; }
+    [Parameter] public EventCallback<string> OnSelectPerk { get; set; }
     [Parameter] public IReadOnlySet<string> Targets { get; set; } = new HashSet<string>();
     [Parameter] public IReadOnlySet<string> Researched { get; set; } = new HashSet<string>();
     [Parameter] public ResearchRoute Route { get; set; } = ResearchRoute.Empty;
@@ -309,8 +318,7 @@
         (_evaluatedFacts, _evaluatedTech, _evaluatedDatabase) = (Facts, Tech.Key, Database);
         _factsVersion++;
         _condition = Facts is not null && Details.PotentialScript is { } script
-            ? new ConditionEvaluator(n => Database.ScriptedTriggers.TryGetValue(n, out var body) ? body : null)
-                .Evaluate(ParadoxScriptParser.Parse(script), Facts)
+            ? Database.Conditions.Evaluate(ParadoxScriptParser.Parse(script), Facts)
             : null;
     }
 

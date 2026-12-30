@@ -8,6 +8,9 @@ public sealed record OverviewNode(string Key, TechArea Area, int ColumnIndex, in
 /// <summary>Prerequisite From -> tech To. Forward = To's column is right of From's (otherwise draw an arc over the top).</summary>
 public sealed record OverviewEdge(string From, string To, bool Forward);
 
+/// <summary>An ascension perk's hexagon next to a technology it gives; X and Y are its top left corner. A perk has one per technology.</summary>
+public sealed record OverviewPerk(string PerkKey, string TechKey, double X, double Y);
+
 public sealed record OverviewBand(TechArea Area, string Label, double Y, double Height);
 
 public sealed record OverviewColumn(string Label, double X);
@@ -20,6 +23,8 @@ public sealed record TechOverview(
     double Width,
     double Height)
 {
+    public IReadOnlyList<OverviewPerk> Perks { get; init; } = [];
+
     Dictionary<string, OverviewNode>? _byKey;
     IReadOnlyList<OverviewNode>? _byKeyFor;
 
@@ -44,6 +49,11 @@ public static class TechOverviewLayout
 {
     public const double NodeWidth = 168, NodeHeight = 34, ColumnGap = 72, RowPitch = 42, BandGap = 36, LabelGutter = 96, HeaderHeight = 28;
     public const double ColumnWidth = NodeWidth + ColumnGap;
+
+    /// <summary>An ascension perk's icon (52 x 60 in the game) as high as a technology's box.</summary>
+    public const double PerkWidth = 29.5, PerkHeight = NodeHeight;
+
+    const double PerkMargin = 3;
 
     // Rows of different bands compare on one scale: band index first, then row.
     const int BandRowScale = 100_000;
@@ -127,7 +137,17 @@ public static class TechOverviewLayout
                 if (db.Techs.TryGetValue(p, out var pre))
                     edges.Add(new OverviewEdge(pre.Key, t.Key, column[t.Key] > column[pre.Key]));
 
-        return new TechOverview(nodes, edges, bands, columns, LabelGutter + labels.Count * ColumnWidth, bands[^1].Y + bands[^1].Height);
+        return new TechOverview(nodes, edges, bands, columns, LabelGutter + labels.Count * ColumnWidth, bands[^1].Y + bands[^1].Height)
+        {
+            Perks = nodes.SelectMany(n => PerksOf(n, db.PerksGiving(n.Key))).ToList(),
+        };
+    }
+
+    // In the gap left of the box, the first one closest to it; more than fit beside each other overlap.
+    static IEnumerable<OverviewPerk> PerksOf(OverviewNode node, IReadOnlyList<AscensionPerk> perks)
+    {
+        var step = perks.Count < 2 ? 0 : Math.Min(PerkWidth + PerkMargin, (ColumnGap - 2 * PerkMargin - PerkWidth) / (perks.Count - 1));
+        return perks.Select((p, i) => new OverviewPerk(p.Key, node.Key, node.X - PerkMargin - PerkWidth - i * step, node.Y));
     }
 
     static string AreaLabel(TechArea area) => area switch

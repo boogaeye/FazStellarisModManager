@@ -1,0 +1,20 @@
+@using System.Globalization
+@* An ascension perk's icon in the game's frame. The frame comes from --perk-frame, set once on the page. *@
+<span class="perk-hex" style="@($"--s:{(Size / 70.0).ToString("0.####", CultureInfo.InvariantCulture)}")">
+    @if (Tree.PerkIconUri(PerkKey) is { } icon)
+    {
+        <img class="ic" src="@icon" alt="" />
+    }
+    else
+    {
+        <span class="ic none"></span>
+    }
+    <span class="fr"></span>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string PerkKey { get; set; } = "";
+    [Parameter, EditorRequired] public TechTreeService Tree { get; set; } = default!;
+    /// <summary>70 is the size in the game.</summary>
+    [Parameter] public int Size { get; set; } = 70;
+}

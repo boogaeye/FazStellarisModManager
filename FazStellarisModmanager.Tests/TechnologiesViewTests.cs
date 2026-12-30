@@ -37,6 +37,12 @@ public class TechnologiesViewTests
                 ethic_militarist = { }
                 ethic_gestalt_consciousness = { }
                 """)
+            .Base("common/ascension_perks/00_perks.txt", "ap_galactic_wonders = { } ap_galactic_wonders_old = { potential = { always = no } } ap_voidborn = { potential = { always = yes } }")
+            .Base("common/traditions/00_traditions.txt", "tr_supremacy_finish = { } tr_recycling = { }")
+            .Base("common/governments/civics/00_civics.txt", "civic_idyll = { } civic_byzantine = { } origin_default = { is_origin = yes } origin_mechanists = { is_origin = yes }")
+            .Mod("Giga Mod", "common/ascension_perks/zz_giga.txt", "ap_galactic_wonders_giga = { } ap_ring = { }")
+            .Base("events/rings.txt", "x = { set_variable = { which = ring_limit value = 1 } set_variable = { which = old_ring_limit value = 1 } }")
+            .Mod("Giga Mod", "events/giga.txt", "x = { set_variable = { which = can_ehof_quasar value = 1 } }")
             .Bytes("Base game", "gfx/interface/icons/technologies/tech_galactic_administration.dds", dds)
             .Bytes("Base game", "gfx/interface/icons/technologies/aaa_first.dds", dds);
         if (repeatableIcon) f.Bytes("Base game", "gfx/interface/icons/technologies/repeatable_diplomacy_tech.dds", dds);
@@ -57,8 +63,17 @@ public class TechnologiesViewTests
                  mod_country_subject_trust_cap_add:0 "Subject Trust Cap"
                  mod_pop_happiness:0 "Happiness"
                  mod_zzz_zeal_mult:0 "More Zeal"
+                 ap_galactic_wonders:0 "Galactic Wonders"
+                 ap_galactic_wonders_giga:0 "Galactic Wonders"
+                 ap_voidborn:0 "Voidborne"
+                 tr_supremacy_finish:0 "Supremacy Traditions Finished"
+                 tr_recycling:0 "Enhanced Recycling"
+                 civic_idyll:0 "Agrarian Idyll"
+                 civic_byzantine:0 "Byzantine Bureaucracy"
+                 origin_default:0 "Prosperous Unification"
+                 origin_mechanists:0 "Mechanist"
                 """));
-            return f.TechCatalog(names, MarketFixture.LfText(Log));
+            return f.TechCatalog(names, MarketFixture.LfText(Log)).LoadVariables(f.Sources);
         }
     }
 
@@ -196,6 +211,51 @@ public class TechnologiesViewTests
         Assert.Same(tech, TechnologiesView.RemoveModifier(tech, 5));
     }
 
+    [Theory]
+    [InlineData(RequirementKind.Perk)]
+    [InlineData(RequirementKind.Tradition)]
+    [InlineData(RequirementKind.Civic)]
+    [InlineData(RequirementKind.Origin)]
+    public void Requirements_of_each_kind_are_added_once_and_removed(RequirementKind kind)
+    {
+        var tech = Patronage();
+        Assert.Empty(TechnologiesView.Required(tech, kind));
+
+        var two = TechnologiesView.AddRequirement(TechnologiesView.AddRequirement(tech, kind, "a_key"), kind, "b_key");
+
+        Assert.Equal(["a_key", "b_key"], TechnologiesView.Required(two, kind));
+        Assert.All(Enum.GetValues<RequirementKind>().Where(k => k != kind), k => Assert.Empty(TechnologiesView.Required(two, k)));
+        Assert.Same(two, TechnologiesView.AddRequirement(two, kind, "A_KEY"));
+        Assert.Equal(["b_key"], TechnologiesView.Required(TechnologiesView.RemoveRequirement(two, kind, "A_key"), kind));
+        Assert.Equal(tech, TechnologiesView.RemoveRequirement(TechnologiesView.RemoveRequirement(two, kind, "a_key"), kind, "b_key"));
+    }
+
+    [Fact]
+    public void Each_kind_of_requirement_has_its_own_setting()
+    {
+        CustomTech With(RequirementKind kind) => TechnologiesView.AddRequirement(Plain("x"), kind, "k");
+
+        Assert.Equal(["k"], With(RequirementKind.Perk).Perks);
+        Assert.Equal(["k"], With(RequirementKind.Tradition).Traditions);
+        Assert.Equal(["k"], With(RequirementKind.Civic).Civics);
+        Assert.Equal(["k"], With(RequirementKind.Origin).Origins);
+    }
+
+    [Fact]
+    public void Variables_are_added_changed_and_removed()
+    {
+        var tech = Patronage();
+
+        var two = TechnologiesView.AddVariable(TechnologiesView.AddVariable(tech, "ring_limit"), "ring_mode", 3);
+        Assert.Equal([new TechVariable("ring_limit", 1), new TechVariable("ring_mode", 3)], two.Variables);
+        var set = TechnologiesView.SetVariable(two, 1, new TechVariable("ring_mode", 2, Set: true));
+        Assert.Equal([new TechVariable("ring_limit", 1), new TechVariable("ring_mode", 2, Set: true)], set.Variables);
+        Assert.Equal([new TechVariable("ring_mode", 2, Set: true)], TechnologiesView.RemoveVariable(set, 0).Variables);
+        Assert.Null(TechnologiesView.RemoveVariable(TechnologiesView.RemoveVariable(set, 0), 0).Variables);
+        Assert.Same(tech, TechnologiesView.RemoveVariable(tech, 0));
+        Assert.Same(two, TechnologiesView.SetVariable(two, 2, new TechVariable("x", 1)));
+    }
+
     // Display
 
     [Fact]
@@ -254,6 +314,12 @@ public class TechnologiesViewTests
         Assert.Equal("+1 Subjects Exempt from Divided Patronage / level", TechnologiesView.FirstEffect(Patronage(), Game));
         Assert.Equal("+3 Happiness", TechnologiesView.FirstEffect(Plain("x") with { Modifiers = [new TechModifier("pop_happiness", 3)] }, Game));
         Assert.Null(TechnologiesView.FirstEffect(Plain("x"), Game));
+
+        // Without modifiers: what the variables do, as players read it if there is a text.
+        var variables = Patronage() with { Modifiers = null, Variables = [new TechVariable("ring_limit", -2)] };
+        Assert.Equal("−2 ring_limit / level", TechnologiesView.FirstEffect(variables, Game));
+        Assert.Equal("ring_limit = 5", TechnologiesView.FirstEffect(Plain("x") with { Variables = [new TechVariable("ring_limit", 5, Set: true)] }, Game));
+        Assert.Equal("More rings", TechnologiesView.FirstEffect(variables with { VariablesText = " More rings " }, Game));
     }
 
     [Fact]
@@ -274,6 +340,68 @@ public class TechnologiesViewTests
         Assert.Equal("Requires: Authoritarian ethic · Galactic Administration", TechnologiesView.Requirements(Patronage(), [Patronage()], 0, Game).Text);
         Assert.Equal("", TechnologiesView.Requirements(Plain("x"), [Plain("x")], 0, Game).Text);
         Assert.True(TechnologiesView.Requirements(Plain("x"), [Plain("x")], 0, Game).IsEmpty);
+    }
+
+    [Fact]
+    public void Requirements_name_the_perks_traditions_civics_and_origins()
+    {
+        var tech = Plain("x") with
+        {
+            Perks = ["ap_galactic_wonders", "ap_gone"], Traditions = ["tr_supremacy_finish", "tr_recycling"],
+            Civics = ["civic_idyll", "civic_byzantine"], Origins = ["origin_default"],
+        };
+
+        Assert.Equal("Requires: Galactic Wonders perk · ap_gone perk · Supremacy Traditions Finished · Enhanced Recycling tradition"
+            + " · Agrarian Idyll or Byzantine Bureaucracy civic · Prosperous Unification origin",
+            TechnologiesView.Requirements(tech, [tech], 0, Game).Text);
+    }
+
+    [Fact]
+    public void Requirement_search_matches_name_key_and_source_and_leaves_out_what_is_chosen()
+    {
+        var tech = Plain("x") with { Perks = ["AP_RING"] };
+        IEnumerable<string> Keys(string search, RequirementKind kind = RequirementKind.Perk) =>
+            TechnologiesView.SearchRequirements(Game, tech, kind, search).Items.Select(r => r.Key);
+
+        Assert.Equal(["ap_galactic_wonders", "ap_galactic_wonders_giga"], Keys("galactic wonders"));
+        Assert.Equal(["ap_galactic_wonders_giga"], Keys("giga mod")); // ap_ring is chosen already
+        Assert.Equal(["ap_galactic_wonders_giga"], Keys("wonders giga"));
+        Assert.Equal(["ap_voidborn"], Keys("voidborne"));
+        Assert.Equal(["civic_byzantine"], Keys("byz", RequirementKind.Civic));
+        Assert.Empty(Keys("byz", RequirementKind.Origin));
+        Assert.Empty(Keys("  "));
+        var one = TechnologiesView.SearchRequirements(Game, tech, RequirementKind.Perk, "ap", max: 1);
+        Assert.Equal((1, 2), (one.Items.Count, one.More));
+    }
+
+    [Fact]
+    public void Perks_the_game_never_offers_are_known_but_not_searched_for()
+    {
+        Assert.NotNull(Game.FindRequirement(RequirementKind.Perk, "ap_galactic_wonders_old"));
+        Assert.Empty(TechnologiesView.SearchRequirements(Game, Plain("x"), RequirementKind.Perk, "ap_galactic_wonders_old").Items);
+    }
+
+    [Fact]
+    public void Variable_search_matches_name_and_source_with_the_best_matches_first()
+    {
+        IEnumerable<string> Names(string search) => TechnologiesView.SearchVariables(Game, search).Items.Select(v => v.Name);
+
+        Assert.Equal(["ring_limit", "old_ring_limit"], Names("ring limit"));
+        Assert.Equal(["can_ehof_quasar"], Names("giga"));
+        Assert.Equal(["can_ehof_quasar"], Names("QUASAR"));
+        Assert.Empty(Names(""));
+        Assert.Equal(1, TechnologiesView.SearchVariables(Game, "ring", max: 1).More);
+    }
+
+    [Theory]
+    [InlineData(RequirementKind.Perk, "ascension perk", "all")]
+    [InlineData(RequirementKind.Tradition, "tradition", "all")]
+    [InlineData(RequirementKind.Civic, "civic", "one")]
+    [InlineData(RequirementKind.Origin, "origin", "one")]
+    public void Perks_and_traditions_are_all_needed_and_one_civic_and_origin(RequirementKind kind, string noun, string needs)
+    {
+        Assert.Equal(noun, TechnologiesView.RequirementNoun(kind));
+        Assert.Equal($"Requires {noun}s: needs {needs} of", TechnologiesView.RequirementCaption(kind));
     }
 
     [Fact]

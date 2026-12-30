@@ -1,6 +1,7 @@
 using FazStellarisModmanager.Core.Conditions;
 using FazStellarisModmanager.Core.Descriptors;
 using FazStellarisModmanager.Core.Events;
+using FazStellarisModmanager.Core.Saves;
 
 namespace FazStellarisModmanager.Tests;
 
@@ -61,6 +62,12 @@ public class WeightedChanceTests
         var nodes = WeightedChance.Evaluate(pick, evaluator, facts);
         Assert.Equal([[Truth.False, Truth.True], [Truth.True]], nodes.Select(b => b.Select(n => n.Result).ToList()).ToList());
         Assert.Equal([0.5, 0.5], WeightedChance.Chances(pick, evaluator, facts));
+
+        // What a planet's or leader's pick asks is not about the empire.
+        var standing = facts with { Standing = new CountryStanding(null, false, new Dictionary<string, double>(), [], [], false, false, false, false, false, null, []) };
+        var nomadic = new WeightedPick([new WeightBranch("1", 1, [new WeightModifier(2, null, P("is_nomadic = no"), "x")], null)], 0);
+        Assert.NotNull(WeightedChance.Chances(nomadic, evaluator, standing));
+        Assert.Null(WeightedChance.Chances(nomadic, evaluator, standing, aboutEmpire: false));
 
         var unknown = pick with { Branches = [pick.Branches[0], new WeightBranch("20", 20, [new WeightModifier(2, null, P("owner = { is_ai = no }"), "x")], null)] };
         Assert.Null(WeightedChance.Chances(unknown, evaluator, facts));

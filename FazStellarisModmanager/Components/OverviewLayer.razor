@@ -45,7 +45,30 @@
     </g>
 }
 
+@if (ShowPerks)
+{
+    @* From the farthest to the nearest, so that the nearest of overlapping ones is on top. *@
+    @foreach (var p in Overview.Perks.Reverse())
+    {
+        var key = p.PerkKey;
+        <g class="@PerkClass(p)" @onclick="args => OnPerkClick.InvokeAsync((key, args))">
+            <title>@PerkTooltip(key)</title>
+            <polygon points="@Hexagon(p)" />
+            @if (Detailed && PerkIconUri(key) is { } icon)
+            {
+                <image href="@icon" x="@F(p.X)" y="@F(p.Y)" width="@F(TechOverviewLayout.PerkWidth)" height="@F(TechOverviewLayout.PerkHeight)" />
+            }
+        </g>
+    }
+}
+
 @code {
+    [Parameter] public bool ShowPerks { get; set; } = true;
+    [Parameter] public Func<string, string?> PerkIconUri { get; set; } = _ => null;
+    [Parameter] public string? SelectedPerk { get; set; }
+    /// <summary>The perks the viewer's empire has.</summary>
+    [Parameter] public IReadOnlySet<string> TakenPerks { get; set; } = new HashSet<string>();
+    [Parameter] public EventCallback<(string Key, MouseEventArgs Args)> OnPerkClick { get; set; }
     [Parameter, EditorRequired] public TechOverview Overview { get; set; } = default!;
     [Parameter, EditorRequired] public TechDatabase Database { get; set; } = default!;
     [Parameter, EditorRequired] public Func<Tech, string?> IconUri { get; set; } = default!;
@@ -65,7 +88,7 @@
 
     protected override void OnParametersSet()
     {
-        object?[] now = [Overview, Database, IconVersion, SelectedKey, Route, Targets, Researched, Detailed];
+        object?[] now = [Overview, Database, IconVersion, SelectedKey, Route, Targets, Researched, Detailed, ShowPerks, SelectedPerk, TakenPerks];
         _changed = now.Length != _shown.Length || now.Where((v, i) => !Equals(v, _shown[i])).Any();
         _shown = now;
     }
@@ -90,6 +113,24 @@
         if (t.ChangedByMods) cls += " mod";
         if (RouteOn && !Route.Needed.Contains(t.Key) && !Targets.Contains(t.Key)) cls += " dim";
         return cls;
+    }
+
+    string PerkClass(OverviewPerk p)
+    {
+        var cls = "ov-perk";
+        if (p.PerkKey == SelectedPerk) cls += " sel";
+        if (TakenPerks.Contains(p.PerkKey)) cls += " done";
+        if (RouteOn && !Route.Needed.Contains(p.TechKey) && !Targets.Contains(p.TechKey)) cls += " dim";
+        return cls;
+    }
+
+    string PerkTooltip(string key) =>
+        $"{Database.PerkName(key)} · ascension perk{(TakenPerks.Contains(key) ? " · you have it (Live Game)" : "")}";
+
+    static string Hexagon(OverviewPerk p)
+    {
+        const double w = TechOverviewLayout.PerkWidth, h = TechOverviewLayout.PerkHeight;
+        return $"{F(p.X + w / 2)},{F(p.Y)} {F(p.X + w)},{F(p.Y + h / 4)} {F(p.X + w)},{F(p.Y + h * 3 / 4)} {F(p.X + w / 2)},{F(p.Y + h)} {F(p.X)},{F(p.Y + h * 3 / 4)} {F(p.X)},{F(p.Y + h / 4)}";
     }
 
     string EdgeClass(OverviewEdge e) =>

@@ -36,6 +36,33 @@ public class IconCacheTests
         Assert.Null(cache.DataUri([s], "tech_missing"));
     }
 
+    // Two icons can share one picture: while one thread saves it, another can't read or replace the file.
+    [Fact]
+    public void An_icon_whose_cached_file_is_in_use_is_still_shown()
+    {
+        using var tmp = new TempDir();
+        using var s = Source(tmp, "base", DdsBuilder.Bgra32(1, 1, (255, 0, 0, 255)));
+        var cacheDir = Path.Combine(tmp.Path, "cache");
+        var uri = new IconCache(cacheDir).DataUri([s], "tech_a");
+
+        using (File.Open(Directory.GetFiles(cacheDir, "*.png").Single(), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Equal(uri, new IconCache(cacheDir).DataUri([s], "tech_a"));
+
+        Assert.NotNull(uri);
+        Assert.Empty(Directory.GetFiles(cacheDir, "*.tmp"));
+    }
+
+    [Fact]
+    public void An_icon_that_cant_be_saved_is_still_shown()
+    {
+        using var tmp = new TempDir();
+        using var s = Source(tmp, "base", DdsBuilder.Bgra32(1, 1, (255, 0, 0, 255)));
+        var notAFolder = Path.Combine(tmp.Path, "cache");
+        File.WriteAllText(notAFolder, "a file is in the way");
+
+        Assert.StartsWith("data:image/png;base64,", new IconCache(notAFolder).DataUri([s], "tech_a"));
+    }
+
     [Fact]
     public void Oversized_icons_are_downscaled_to_64()
     {

@@ -7,6 +7,10 @@
         var hot = e.From == Graph.Focus || e.To == Graph.Focus;
         <path d="@EdgePath(e)" stroke-dasharray="@(IsLong(e) ? "4 3" : null)" fill="none" stroke="@(hot ? "#9fd2ff" : "#3a4757")" stroke-width="@(hot ? "2.5" : "1.5")" />
     }
+    @foreach (var perk in Perks)
+    {
+        <path d="@EdgePath(new GraphEdge(perk.Key, Graph.Focus))" fill="none" stroke="#7fd6bd" stroke-width="2" />
+    }
     @foreach (var n in Graph.Nodes)
     {
         var t = Database.Techs[n.Key];
@@ -36,9 +40,28 @@
             }
         </g>
     }
+    @foreach (var perk in Perks)
+    {
+        var (x, y) = pos[perk.Key];
+        var key = perk.Key;
+        <g class="tnode perk" @onclick="() => OnSelectPerk.InvokeAsync(key)">
+            <title>@perk.Name (@perk.Key), an ascension perk that gives this technology</title>
+            <rect x="@F(x)" y="@F(y - NodeH / 2.0)" width="@NodeW" height="@NodeH" rx="5" fill="#1f2b29" stroke="#3f6a5f" />
+            @if (Tree?.PerkIconUri(perk.Key) is { } icon)
+            {
+                <image href="@icon" x="@F(x + 6.1)" y="@F(y - 17.1)" width="29.7" height="34.3" />
+            }
+            @if (Tree?.PerkArtUri(PerkArt.Frame) is { } frame)
+            {
+                <image href="@frame" x="@F(x + 1)" y="@F(y - 20)" width="40" height="40" />
+            }
+            <text x="@F(x + 44)" y="@F(y - 2)" fill="#f1f7f5" font-size="11">@Trim(perk.Name, 21)</text>
+            <text x="@F(x + 44)" y="@F(y + 12)" fill="#7fd6bd" font-size="9">Ascension perk</text>
+        </g>
+    }
     @foreach (var m in Graph.More)
     {
-        <g><text x="@F(10 + (m.Column - Graph.MinColumn) * ColW)" y="@F(height - 8)" fill="#8a96a6" font-size="11">+@m.Hidden more</text></g>
+        <g><text x="@F(10 + (m.Column - minColumn) * ColW)" y="@F(height - 8)" fill="#8a96a6" font-size="11">+@m.Hidden more</text></g>
     }
 </svg>
 
@@ -48,22 +71,29 @@
     [Parameter, EditorRequired] public Func<Tech, string?> IconUri { get; set; } = default!;
     [Parameter] public IReadOnlySet<string> Researched { get; set; } = new HashSet<string>();
     [Parameter] public EventCallback<string> OnSelect { get; set; }
+    /// <summary>The ascension perks that give the focused technology; they stand below its prerequisites.</summary>
+    [Parameter] public IReadOnlyList<AscensionPerk> Perks { get; set; } = [];
+    [Parameter] public TechTreeService? Tree { get; set; }
+    [Parameter] public EventCallback<string> OnSelectPerk { get; set; }
 
     const int ColW = 200, NodeW = 172, NodeH = 40, RowGap = 50, Top = 10;
 
     readonly Dictionary<string, (double X, double Y)> pos = new(StringComparer.OrdinalIgnoreCase);
-    int width, height;
+    int width, height, minColumn;
 
     protected override void OnParametersSet()
     {
         pos.Clear();
-        var rows = Math.Max(1, Graph.MaxRows);
+        var before = Graph.Nodes.Count(n => n.Column == -1) + Perks.Count;
+        var rows = Math.Max(Math.Max(1, Graph.MaxRows), before);
+        minColumn = Perks.Count > 0 ? Math.Min(-1, Graph.MinColumn) : Graph.MinColumn;
         height = Top + rows * RowGap + (Graph.More.Count > 0 ? 30 : 10);
-        width = (Graph.MaxColumn - Graph.MinColumn + 1) * ColW + 20;
-        foreach (var group in Graph.Nodes.GroupBy(n => n.Column))
+        width = (Graph.MaxColumn - minColumn + 1) * ColW + 20;
+        foreach (var group in Graph.Nodes.Select(n => (n.Key, n.Column, n.Row)).Concat(Perks.Select((p, i) => (p.Key, Column: -1, Row: Graph.MaxRows + i)))
+                     .GroupBy(n => n.Column))
         {
             var nodes = group.OrderBy(n => n.Row).ToList();
-            var x = 10 + (group.Key - Graph.MinColumn) * ColW;
+            var x = 10 + (group.Key - minColumn) * ColW;
             for (int i = 0; i < nodes.Count; i++)
                 pos[nodes[i].Key] = (x, Top + RowGap / 2.0 + (rows - nodes.Count) * RowGap / 2.0 + i * RowGap);
         }

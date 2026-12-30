@@ -43,15 +43,15 @@
         @if (c.Weight is { } pick)
         {
             <details class="evt-cond">
-                <summary>weighted pick@(EventText.PickSummary(pick, Graph, Facts))</summary>
-                <WeightView Pick="pick" Evaluator="Graph.Conditions" Facts="Facts" />
+                <summary>weighted pick@(EventText.PickSummary(c, pick, Graph, Facts))</summary>
+                <WeightView Pick="pick" Evaluator="Graph.Conditions" Facts="Facts" AboutEmpire="Graph.IsAboutEmpire(c)" />
             </details>
         }
         @if (c.ConditionBlock is not null)
         {
             <details class="evt-cond">
                 <summary>@EventText.Shorten(c.Condition)</summary>
-                <CondBlock Evaluator="Graph.Conditions" Block="c.ConditionBlock" Facts="Facts" />
+                <CondBlock Evaluator="Graph.Conditions" Block="c.ConditionBlock" Facts="Facts" AboutEmpire="Graph.IsAboutEmpire(c)" />
             </details>
         }
         @if (open)

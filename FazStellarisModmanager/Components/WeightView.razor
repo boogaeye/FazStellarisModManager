@@ -41,6 +41,8 @@
     [Parameter, EditorRequired] public WeightedPick Pick { get; set; } = default!;
     [Parameter, EditorRequired] public ConditionEvaluator Evaluator { get; set; } = default!;
     [Parameter] public EmpireFacts? Facts { get; set; }
+    /// <summary>As in <see cref="CondBlock"/>.</summary>
+    [Parameter] public bool AboutEmpire { get; set; } = true;
 
     IReadOnlyList<IReadOnlyList<ConditionNode>>? _evaluated;
     IReadOnlyList<double>? _chances;
@@ -51,7 +53,7 @@
     {
         if (ReferenceEquals(_pick, Pick) && ReferenceEquals(_facts, Facts)) return;
         (_pick, _facts) = (Pick, Facts);
-        _evaluated = Facts is null ? null : WeightedChance.Evaluate(Pick, Evaluator, Facts);
+        _evaluated = Facts is null ? null : WeightedChance.Evaluate(Pick, Evaluator, Facts, AboutEmpire);
         _chances = _evaluated is null ? null : WeightedChance.Chances(Pick, _evaluated);
     }
 

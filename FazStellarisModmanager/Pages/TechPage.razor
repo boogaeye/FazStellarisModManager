@@ -5,7 +5,7 @@
 @inject TechTreeService Tree
 @inject LiveFeed Feed
 
-<div class="tech-page">
+<div class="tech-page" style="@PerkArtStyle">
     <div class="toolbar">
         <label class="inline">Mod list
             <select @bind="choiceIndex" @bind:after="Build" disabled="@Tree.IsBuilding">
@@ -33,6 +33,8 @@
     @if (Tree.Current is { } tree)
     {
         var db = tree.Database;
+        // Looked up by key, so that a rebuilt tree shows its own version of the perk, or the technology again when it's gone.
+        var shownPerk = selectedPerk is null ? null : db.Perk(selectedPerk);
         if (db.Warnings.Count > 0)
         {
             <details class="warnings">
@@ -45,70 +47,92 @@
             @foreach (var (label, area) in Tabs)
             {
                 var a = area;
-                <button class="tab @(tab == a ? "on" : "")" @onclick="() => tab = a">@label <span class="n">@db.Count(a)</span></button>
+                <button class="tab @(tab == a && !perkTab ? "on" : "")" @onclick="() => (tab, perkTab) = (a, false)">@label <span class="n">@db.Count(a)</span></button>
             }
+            <button class="tab @(perkTab ? "on" : "")" @onclick="() => ShowPerks(db)">Ascension perks <span class="n">@db.Perks.Count</span></button>
         </div>
 
         <div class="filters">
-            <input class="search" placeholder="Search name, id or effect (e.g. energy)…" @bind="searchInput" @bind:event="oninput" @bind:after="SearchChanged" />
-            <select @bind="tierText">
-                <option value="">Tier: all</option>
-                @foreach (var t in db.Tiers)
-                {
-                    <option value="@t">Tier @t</option>
-                }
-            </select>
-            <select @bind="category">
-                <option value="">Category: all</option>
-                @foreach (var c in db.Categories)
-                {
-                    <option value="@c">@c</option>
-                }
-            </select>
-            <select @bind="source">
-                <option value="">Source: any</option>
-                @foreach (var s in db.SourceNames)
-                {
-                    <option value="@s">@s</option>
-                }
-            </select>
-            <button class="chip @(rare ? "on" : "")" @onclick="() => rare = !rare">Rare</button>
-            <button class="chip @(dangerous ? "on" : "")" @onclick="() => dangerous = !dangerous">Dangerous</button>
-            <button class="chip @(repeatable ? "on" : "")" @onclick="() => repeatable = !repeatable">Repeatable</button>
-            <button class="chip @(starting ? "on" : "")" @onclick="() => starting = !starting">Starting</button>
-            <button class="chip @(changed ? "on" : "")" @onclick="() => changed = !changed">Changed by mods</button>
+            <input class="search" placeholder="@(perkTab ? "Search perk, id or a technology it gives…" : "Search name, id or effect (e.g. energy)…")" @bind="searchInput" @bind:event="oninput" @bind:after="SearchChanged" />
+            @if (!perkTab)
+            {
+                <select @bind="tierText">
+                    <option value="">Tier: all</option>
+                    @foreach (var t in db.Tiers)
+                    {
+                        <option value="@t">Tier @t</option>
+                    }
+                </select>
+                <select @bind="category">
+                    <option value="">Category: all</option>
+                    @foreach (var c in db.Categories)
+                    {
+                        <option value="@c">@c</option>
+                    }
+                </select>
+                <select @bind="source">
+                    <option value="">Source: any</option>
+                    @foreach (var s in db.SourceNames)
+                    {
+                        <option value="@s">@s</option>
+                    }
+                </select>
+                <button class="chip @(rare ? "on" : "")" @onclick="() => rare = !rare">Rare</button>
+                <button class="chip @(dangerous ? "on" : "")" @onclick="() => dangerous = !dangerous">Dangerous</button>
+                <button class="chip @(repeatable ? "on" : "")" @onclick="() => repeatable = !repeatable">Repeatable</button>
+                <button class="chip @(starting ? "on" : "")" @onclick="() => starting = !starting">Starting</button>
+                <button class="chip @(changed ? "on" : "")" @onclick="() => changed = !changed">Changed by mods</button>
+            }
         </div>
 
         <div class="tech-main">
             <div class="tech-list">
-                @{ var results = db.Query(Filter).ToList(); }
-                <div class="status small">@results.Count technologies</div>
-                @foreach (var t in results.Take(MaxRows))
+                @if (perkTab)
                 {
-                    var tech = t;
-                    <div @key="tech.Key" class="tech-row @(tech.Key == selectedKey ? "sel" : "") @(researched.Contains(tech.Key) ? "done" : "")" @onclick="() => selectedKey = tech.Key">
-                        <TechIcon Uri="@Tree.IconUri(tech)" Size="24" />
-                        <div class="grow">
-                            <div class="name">@if (researched.Contains(tech.Key)) { <span class="done-mark">✓</span> }@tech.Name</div>
-                            <div class="src @(tech.ChangedByMods ? "mod" : "")">T@(TierText(tech)) · @tech.Source.SourceName</div>
-                            @if (search.Trim().Length > 0 && !TechDatabase.NameMatches(tech, search.Trim()))
-                            {
-                                var hits = db.EffectMatches(tech, search);
-                                @foreach (var hit in hits.Take(2))
-                                {
-                                    <div class="hit">↳ @hit</div>
-                                }
-                                @if (hits.Count > 2)
-                                {
-                                    <div class="hit">↳ +@(hits.Count - 2) more</div>
-                                }
-                            }
+                    <div class="status small">Perks that give technologies</div>
+                    @foreach (var p in AscensionPerks.Search(db, search))
+                    {
+                        var perk = p;
+                        <div @key="@("perk " + perk.Key)" class="tech-row @(perk.Key == shownPerk?.Key ? "sel" : "") @(TakenPerks.Contains(perk.Key) ? "done" : "")" @onclick="() => SelectPerk(perk.Key)">
+                            <PerkHex PerkKey="@perk.Key" Tree="Tree" Size="35" />
+                            <div class="grow">
+                                <div class="name">@if (TakenPerks.Contains(perk.Key)) { <span class="done-mark">✓</span> }@perk.Name</div>
+                                <div class="src @(perk.Source.IsBaseGame ? "" : "mod")">@perk.Gives.Count @(perk.Gives.Count == 1 ? "tech" : "techs") · @perk.Source.SourceName</div>
+                            </div>
                         </div>
-                    </div>
+                    }
                 }
-                @if (results.Count > MaxRows)
+                else
                 {
-                    <div class="status small">… and @(results.Count - MaxRows) more. Narrow the search.</div>
+                    var results = db.Query(Filter).ToList();
+                    <div class="status small">@results.Count technologies</div>
+                    @foreach (var t in results.Take(MaxRows))
+                    {
+                        var tech = t;
+                        <div @key="tech.Key" class="tech-row @(tech.Key == selectedKey && shownPerk is null ? "sel" : "") @(researched.Contains(tech.Key) ? "done" : "")" @onclick="() => SelectTech(tech.Key)">
+                            <TechIcon Uri="@Tree.IconUri(tech)" Size="24" />
+                            <div class="grow">
+                                <div class="name">@if (researched.Contains(tech.Key)) { <span class="done-mark">✓</span> }@tech.Name</div>
+                                <div class="src @(tech.ChangedByMods ? "mod" : "")">T@(TierText(tech)) · @tech.Source.SourceName</div>
+                                @if (search.Trim().Length > 0 && !TechDatabase.NameMatches(tech, search.Trim()))
+                                {
+                                    var hits = db.EffectMatches(tech, search);
+                                    @foreach (var hit in hits.Take(2))
+                                    {
+                                        <div class="hit">↳ @hit</div>
+                                    }
+                                    @if (hits.Count > 2)
+                                    {
+                                        <div class="hit">↳ +@(hits.Count - 2) more</div>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (results.Count > MaxRows)
+                    {
+                        <div class="status small">… and @(results.Count - MaxRows) more. Narrow the search.</div>
+                    }
                 }
             </div>
 
@@ -139,15 +163,23 @@
                 @if (wholeTree || targets.Count > 0 || researchedInTree > 0)
                 {
                     <RouteBar Database="db" Targets="targets" Route="route"
-                              OnSelect="key => selectedKey = key" OnRemoveTarget="RemoveTarget" OnClearRoute="ClearRoute" />
+                              OnSelect="SelectTech" OnRemoveTarget="RemoveTarget" OnClearRoute="ClearRoute" />
                 }
                 @if (wholeTree)
                 {
                     @* While icons load, redraw the map every 250 icons rather than on every progress tick. *@
                     <TechOverviewView Overview="OverviewFor(db)" Database="db" IconUri="Tree.IconUri"
                                       IconVersion="@(Tree.IconsReady.IsCompleted ? -1 : Tree.IconCount / 250)"
-                                      SelectedKey="selectedKey" Route="route" Targets="targets" Researched="researched"
-                                      OnSelect="key => selectedKey = key" OnToggleTarget="ToggleTarget" />
+                                      SelectedKey="@(shownPerk is null ? selectedKey : null)" Route="route" Targets="targets" Researched="researched"
+                                      OnSelect="SelectTech" OnToggleTarget="ToggleTarget"
+                                      PerkIconUri="Tree.PerkIconUri" SelectedPerk="@shownPerk?.Key" TakenPerks="TakenPerks" OnSelectPerk="SelectPerk" />
+                }
+                else if (shownPerk is not null)
+                {
+                    <div class="graph-scroll">
+                        <PerkFocusView Perk="shownPerk" Database="db" Tree="Tree" Researched="researched" Taken="TakenPerks"
+                                       OnSelectTech="SelectTech" OnSelectPerk="SelectPerk" />
+                    </div>
                 }
                 else if (selectedKey is not null && db.Techs.TryGetValue(selectedKey, out var sel))
                 {
@@ -164,7 +196,8 @@
                         </label>
                     </div>
                     <div class="graph-scroll">
-                        <TechGraphView Graph="TechGraphLayout.Build(db, sel.Key, depth)" Database="db" Researched="researched" IconUri="Tree.IconUri" OnSelect="key => selectedKey = key" />
+                        <TechGraphView Graph="TechGraphLayout.Build(db, sel.Key, depth)" Database="db" Researched="researched" IconUri="Tree.IconUri" OnSelect="SelectTech"
+                                       Perks="db.PerksGiving(sel.Key)" Tree="Tree" OnSelectPerk="SelectPerk" />
                     </div>
                 }
                 else
@@ -174,9 +207,14 @@
             </div>
 
             <aside class="tech-sidebar">
-                @if (selectedKey is not null && db.Techs.TryGetValue(selectedKey, out var side))
+                @if (shownPerk is not null)
                 {
-                    <TechSidebar Tech="side" Database="db" Tree="Tree" OnSelect="key => selectedKey = key"
+                    <PerkPanel Perk="shownPerk" Database="db" Tree="Tree" Researched="researched" Facts="facts"
+                               OnSelectTech="SelectTech" OnSelectPerk="SelectPerk" />
+                }
+                else if (selectedKey is not null && db.Techs.TryGetValue(selectedKey, out var side))
+                {
+                    <TechSidebar Tech="side" Database="db" Tree="Tree" OnSelect="SelectTech" OnSelectPerk="SelectPerk"
                                  Targets="targets" Researched="researched" Route="route"
                                  OnToggleTarget="ToggleTarget" Facts="facts" />
                 }
@@ -201,6 +239,26 @@
     string search = "", searchInput = "", tierText = "", category = "", source = "";
     bool rare, dangerous, repeatable, starting, changed;
     string? selectedKey;
+    bool perkTab;
+    string? selectedPerk;   // shown instead of the technology
+    string? lastPerk;       // the tab opens on the perk looked at before
+
+    static readonly IReadOnlySet<string> NoPerks = new HashSet<string>();
+    IReadOnlySet<string> TakenPerks => facts?.Perks ?? NoPerks;
+
+    void SelectTech(string key) => (selectedKey, selectedPerk) = (key, null);
+
+    void SelectPerk(string key) => selectedPerk = lastPerk = key;
+
+    void ShowPerks(TechDatabase db)
+    {
+        perkTab = true;
+        if (selectedPerk is null && (lastPerk is not null && db.Perk(lastPerk) is not null ? lastPerk : db.Perks.FirstOrDefault()?.Key) is { } key) SelectPerk(key);
+    }
+
+    // The game's pictures around a perk, once for the whole page.
+    string PerkArtStyle => string.Join("", new[] { ("frame", PerkArt.Frame), ("line", PerkArt.Line), ("card", PerkArt.Background) }
+        .Select(a => (Name: a.Item1, Uri: Tree.PerkArtUri(a.Item2))).Where(a => a.Uri is not null).Select(a => $"--perk-{a.Name}:url({a.Uri});"));
     int depth = 2;
     string? status;
     bool error;

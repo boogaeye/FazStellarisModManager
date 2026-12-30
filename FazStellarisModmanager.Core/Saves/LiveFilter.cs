@@ -15,7 +15,7 @@ public static class LiveFilter
         var contacted = me?.ContactedIds.ToHashSet() ?? [];
         var countries = snapshot.Countries.Select(c =>
             c.Id == viewer ? (sharing == ResourceSharing.Off ? c with { Resources = null, Budget = null } : c)
-            : contacted.Contains(c.Id) ? c with { ContactedIds = [], Techs = [], Holdings = null, Roster = null, Flags = null, Ethics = null, Budget = null, Resources = sharing == ResourceSharing.Everyone ? c.Resources : null }
+            : contacted.Contains(c.Id) ? c with { ContactedIds = [], Techs = [], Holdings = null, Roster = null, Flags = null, Ethics = null, Budget = null, Standing = null, Resources = sharing == ResourceSharing.Everyone ? c.Resources : null }
             : new SaveCountry(c.Id, c.Type, null, new Dictionary<string, string>(), null, null, c.VictoryRank, 0, 0, 0, 0, 0, 0, 0, null, [], []))
             .ToList();
         var diplo = snapshot.Diplo?.GetValueOrDefault(viewer) is { } mine

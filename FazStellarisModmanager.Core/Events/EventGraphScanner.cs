@@ -1,3 +1,4 @@
+using FazStellarisModmanager.Core.Conditions;
 using FazStellarisModmanager.Core.Descriptors;
 using FazStellarisModmanager.Core.Technology;
 
@@ -21,7 +22,7 @@ public static class EventGraphScanner
     };
 
     public static EventGraph Build(IReadOnlyList<ContentSource> sources, Localisation loc, ScriptLibrary library,
-        IProgress<string>? progress = null, CancellationToken ct = default)
+        IProgress<string>? progress = null, CancellationToken ct = default, ConditionEvaluator? conditions = null)
     {
         var warnings = new List<string>();
         string Describe(PdxBlock? b) => TriggerSummary.Describe(b, loc.Get, n => loc.ScriptedTriggers.TryGetValue(n, out var t) ? t : null);
@@ -76,7 +77,7 @@ public static class EventGraphScanner
 
         foreach (var id in finder.Truncated.Keys.Order(StringComparer.OrdinalIgnoreCase))
             warnings.Add($"{id}: stopped following scripted effects after {EventCallFinder.Budget:N0} script entries; some calls may be missing.");
-        return new EventGraph(events, calls, loc.ScriptedTriggers, warnings.Distinct().ToList());
+        return new EventGraph(events, calls, loc.ScriptedTriggers, warnings.Distinct().ToList(), conditions);
     }
 
     static string? Folder(string rel) => rel.Split('/') is { Length: >= 3 } p ? p[1] : null;

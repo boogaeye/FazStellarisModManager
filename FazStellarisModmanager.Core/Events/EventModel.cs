@@ -147,6 +147,8 @@ public sealed record EventInfo
     public required string Id { get; init; }
     /// <summary>country_event, ship_event, …</summary>
     public required string Type { get; init; }
+    /// <summary>Whether its conditions are asked of an empire, not of e.g. a planet or a leader.</summary>
+    public bool IsAboutEmpire => Type.Equals("country_event", StringComparison.OrdinalIgnoreCase);
     /// <summary>Localised title, or null when the event has none.</summary>
     public string? Title { get; init; }
     public string? Description { get; init; }

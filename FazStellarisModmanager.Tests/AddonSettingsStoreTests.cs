@@ -88,7 +88,9 @@ public class AddonSettingsStoreTests
 
     static CustomTech PatronageTech() => new("tech_faz_patronage", "Patronage", "More subjects.", "tech_galactic_administration",
         Ethics: ["ethic_authoritarian"], Prerequisites: ["tech_galactic_administration"],
-        Modifiers: [new TechModifier("divided_patrongage_max_subjects", 1), new TechModifier("country_unity_produces_mult", 0.05)]);
+        Modifiers: [new TechModifier("divided_patrongage_max_subjects", 1), new TechModifier("country_unity_produces_mult", 0.05)],
+        Perks: ["ap_a", "ap_b"], Traditions: ["tr_supremacy_finish"], Civics: ["civic_a"], Origins: ["origin_a"],
+        Variables: [new TechVariable("ring_limit", 1.5), new TechVariable("ring_mode", 2, Set: true)], VariablesText: "More rings.");
 
     static AddonSettings WithTechs() => new(Enabled: true, Technologies: new TechnologiesSettings(Techs:
     [
@@ -111,6 +113,12 @@ public class AddonSettingsStoreTests
         Assert.True(back.Technologies.Enabled);
         Assert.Equal(["ethic_authoritarian"], techs[0].Ethics!);
         Assert.Equal(0.05, techs[0].Modifiers![1].Value);
+        Assert.Equal(("ap_b", "tr_supremacy_finish", "civic_a", "origin_a"),
+            (techs[0].Perks![1], techs[0].Traditions![0], techs[0].Civics![0], techs[0].Origins![0]));
+        Assert.Equal([new TechVariable("ring_limit", 1.5), new TechVariable("ring_mode", 2, Set: true)], techs[0].Variables!);
+        Assert.Equal("More rings.", techs[0].VariablesText);
+        Assert.Null(techs[1].Variables);
+        Assert.Equal("", techs[1].VariablesText);
         Assert.Equal(("physics", 2, false, true, 1200), (techs[1].Area, techs[1].Tier, techs[1].Repeatable, techs[1].Rare, techs[1].Cost));
         Assert.Null(techs[1].Ethics);
         Assert.Null(back.Marketplace);
@@ -150,7 +158,9 @@ public class AddonSettingsStoreTests
         var file = tmp.Write("addons.json", """
             { "Enabled": true, "Technologies": { "Techs": [ null, {
                 "Key": "tech_faz_x", "Name": null, "Description": null, "Icon": "tech_x", "Area": null, "Category": null,
-                "Ethics": [ null, "ethic_militarist" ], "Prerequisites": [ null ], "Modifiers": [ null, { "Key": null, "Value": 2 }, { "Key": "a", "Value": 1 } ] }, null ] } }
+                "Ethics": [ null, "ethic_militarist" ], "Prerequisites": [ null ], "Modifiers": [ null, { "Key": null, "Value": 2 }, { "Key": "a", "Value": 1 } ],
+                "Perks": [ null, "ap_a" ], "Traditions": [ null ], "Civics": [ null, "civic_a" ], "Origins": [ null, "origin_a" ],
+                "Variables": [ null, { "Name": null, "Value": 1 }, { "Name": "a", "Value": 2, "Set": true } ], "VariablesText": null }, null ] } }
             """);
 
         var tech = Assert.Single(AddonSettingsStore.Load(file).Technologies!.Techs!);
@@ -159,6 +169,10 @@ public class AddonSettingsStoreTests
         Assert.Equal(["ethic_militarist"], tech.Ethics!);
         Assert.Null(tech.Prerequisites);
         Assert.Equal([new TechModifier("", 2), new TechModifier("a", 1)], tech.Modifiers!);
+        Assert.Equal(("ap_a", "civic_a", "origin_a"), (Assert.Single(tech.Perks!), Assert.Single(tech.Civics!), Assert.Single(tech.Origins!)));
+        Assert.Null(tech.Traditions);
+        Assert.Equal([new TechVariable("", 1), new TechVariable("a", 2, Set: true)], tech.Variables!);
+        Assert.Equal("", tech.VariablesText);
     }
 
     [Fact]
@@ -181,6 +195,8 @@ public class AddonSettingsStoreTests
             Technologies = new TechnologiesSettings(Techs: WithTechs().Technologies!.Techs!.Select(t => t with
             {
                 Ethics = t.Ethics?.ToList(), Prerequisites = t.Prerequisites?.ToArray(), Modifiers = t.Modifiers?.ToList(),
+                Perks = t.Perks?.ToList(), Traditions = t.Traditions?.ToArray(), Civics = t.Civics?.ToList(), Origins = t.Origins?.ToArray(),
+                Variables = t.Variables?.ToList(),
             }).ToList()),
         };
         var tech = PatronageTech();
@@ -192,6 +208,13 @@ public class AddonSettingsStoreTests
         Assert.NotEqual(tech, tech with { Modifiers = [new TechModifier("divided_patrongage_max_subjects", 2), tech.Modifiers![1]] });
         Assert.NotEqual(tech, tech with { Prerequisites = null });
         Assert.NotEqual(tech, tech with { Cost = 1 });
+        CustomTech[] changed =
+        [
+            tech with { Perks = ["ap_b", "ap_a"] }, tech with { Traditions = null }, tech with { Civics = ["civic_b"] }, tech with { Origins = null },
+            tech with { Variables = [new TechVariable("ring_limit", 1.5), new TechVariable("ring_mode", 2)] }, tech with { VariablesText = "" },
+        ];
+        Assert.All(changed, t => Assert.NotEqual(tech, t));
+        Assert.Equal(tech with { Perks = null, Variables = null }, tech with { Perks = [], Variables = [] });
         Assert.Equal(tech with { Ethics = [] }, tech with { Ethics = null });
         Assert.Equal(new TechnologiesSettings(Techs: []), new TechnologiesSettings());
         Assert.NotEqual(WithTechs(), WithTechs() with { Technologies = WithTechs().Technologies! with { Enabled = false } });

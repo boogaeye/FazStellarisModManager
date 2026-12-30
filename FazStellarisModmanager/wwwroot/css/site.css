@@ -791,6 +791,8 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .addons-page .reqcap { margin: 8px 0 4px; }
 .addons-page .mrow { display: grid; grid-template-columns: minmax(0, 1fr) 90px 26px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: #141a22; margin-bottom: 6px; }
 .addons-page .mrow.edit { border-color: #2f5a88; margin-bottom: 0; }
+.addons-page .mrow.var { grid-template-columns: minmax(0, 1fr) 84px 90px 26px; }
+.addons-page .mrow.edit .r { white-space: nowrap; }
 .addons-page .mrow .in { width: 100%; min-width: 0; }
 .addons-page .mrow .num2 { text-align: right; }
 .addons-page .mrow .r { text-align: right; }
@@ -1025,3 +1027,78 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .addon-file h3 { display: flex; gap: .5rem; align-items: baseline; margin: 0 0 .3rem; font-family: Consolas, monospace; font-size: .82rem; font-weight: 600; word-break: break-all; }
 .addon-file h3 .muted { font-family: "Segoe UI", sans-serif; font-weight: 400; font-size: .75rem; }
 .addon-file pre { margin: 0; max-height: 40vh; overflow: auto; background: #0b0e13; border: 1px solid var(--border); border-radius: 6px; padding: .5rem .6rem; font-family: Consolas, monospace; font-size: .76rem; white-space: pre; }
+
+/* Ascension perks, after the game's own entry (470 x 83) and tooltip. The pictures come from the player's game (--perk-…, set on the page). */
+.perk-hex { position: relative; flex: none; display: inline-block; width: calc(70px * var(--s, 1)); height: calc(70px * var(--s, 1)); }
+.perk-hex .ic { position: absolute; left: calc(9px * var(--s, 1)); top: calc(5px * var(--s, 1)); width: calc(52px * var(--s, 1)); height: calc(60px * var(--s, 1)); }
+.perk-hex .ic.none { background: #2b3835; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.perk-hex .fr { position: absolute; inset: 0; background: var(--perk-frame, none) 0 0 / 100% 100% no-repeat; }
+.tech-row .perk-hex { margin: -3px 0; }
+
+.perk-tile { position: relative; display: block; width: 470px; height: 83px; padding: 0; background: var(--perk-card, none) 0 0 / 100% 100% no-repeat, #1f2b29; border: 1px solid #3f6a5f; border-radius: 0; box-shadow: 0 0 0 1px #0b1211, 0 4px 14px #0008; cursor: pointer; text-align: left; }
+.perk-tile:hover { filter: brightness(1.18); }
+.perk-tile .perk-hex { position: absolute; left: 4px; top: 6px; }
+.perk-tile .ln { position: absolute; left: 70px; top: 17px; width: 392px; height: 17px; background: var(--perk-line, none) 0 0 / 100% 100% no-repeat; }
+.perk-tile .nm { position: absolute; left: 80px; right: 26px; top: 2px; font: 600 17px/1.35 "Malgun Gothic", "Segoe UI", sans-serif; color: #f1f7f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000; }
+.perk-tile .ds { position: absolute; left: 78px; top: 32px; width: 382px; max-height: 48px; overflow: hidden; font: 12px/16px "Century Gothic", "Segoe UI", sans-serif; color: #b9c7c3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.perk-tile .tk { position: absolute; right: 8px; top: 4px; color: #29e126; font-weight: 700; }
+.perk-tile.wide { width: 100%; }
+.perk-tile.wide .nm { font-size: 14px; top: 5px; }
+.perk-tile.wide .ln { width: calc(100% - 78px); }
+.perk-tile.wide .ds { width: calc(100% - 88px); }
+.gsrc.perk { display: block; }
+.gsrc.perk > div { margin-bottom: .35rem; }
+
+.perk-panel { border: 1px solid #3f6a5f; background: linear-gradient(#33433f, #232b2a 46px, #232b2a 80%, #2b3835); color: #d5e0dd; padding: 14px; font-size: .82rem; line-height: 1.5; clip-path: polygon(0 0, calc(100% - 92px) 0, calc(100% - 82px) 10px, 100% 10px, 100% 100%, 0 100%); }
+.perk-panel .ph { display: flex; gap: 10px; align-items: center; }
+.perk-panel .pt { font: 600 1.15rem/1.2 "Malgun Gothic", "Segoe UI", sans-serif; color: #fff; }
+.perk-panel .pk, .perk-panel .foot { font-size: .72rem; color: #8fa39e; }
+.perk-panel .pd { margin: .6rem 0; color: #b9c7c3; white-space: pre-line; }
+.perk-panel div.pd { margin: .3rem 0; }
+.perk-panel h5 { margin: .8rem 0 .3rem; font: 600 .78rem "Malgun Gothic", "Segoe UI", sans-serif; color: #7fd6bd; border-bottom: 1px solid #3f6a5f; padding-bottom: 3px; }
+.perk-panel .g { color: #29e126; } .perk-panel .r { color: #fc5646; } .perk-panel .y { color: #f7fc34; }
+.perk-panel .row { display: flex; gap: 7px; align-items: flex-start; padding: 2px 0; }
+.perk-panel .row > img, .perk-panel .row > .mk { flex: none; width: 18px; height: 18px; text-align: center; }
+.perk-panel .row.tech { align-items: center; }
+.perk-panel .offered { margin-top: .5rem; }
+.perk-panel .var { overflow-wrap: anywhere; }
+.perk-panel button.lk { display: inline; background: none; border: 0; padding: 0; color: #f7fc34; font: inherit; text-align: left; cursor: pointer; }
+.perk-panel button.lk:hover { text-decoration: underline; }
+.perk-panel .foot { margin-top: .8rem; padding-top: .4rem; border-top: 1px solid #3f6a5f; overflow-wrap: anywhere; }
+.perk-panel code { color: #8fa39e; }
+
+.perk-focus { container-type: inline-size; }
+.perk-focus .pf { position: relative; margin: 0 auto; }
+.perk-focus .pf.stacked { display: none; }
+.perk-focus svg { position: absolute; inset: 0; pointer-events: none; }
+.perk-focus path { fill: none; stroke: #3a4757; stroke-width: 2; }
+.perk-focus path.given { stroke: #7fd6bd; }
+.perk-focus .pf-label { position: absolute; font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.perk-focus .pf-node { position: absolute; }
+.perk-focus .tn, .perk-focus .pn { position: relative; display: flex; align-items: center; gap: 6px; width: 172px; text-align: left; cursor: pointer; overflow: hidden; }
+.perk-focus .tn { height: 40px; padding: 0 6px 0 7px; background: #1a2029; border: 1px solid #2d3744; border-radius: 5px; }
+.perk-focus .tn::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: #8a96a6; }
+.perk-focus .tn.physics::before { background: #3fa7ff; } .perk-focus .tn.society::before { background: #46c46e; } .perk-focus .tn.engineering::before { background: #e3a33b; }
+.perk-focus .tn.done { background: #18261f; border-color: #6fcf97; }
+.perk-focus .pn { height: 48px; padding: 0; background: #0e1218; border: 0; opacity: 1; }
+.perk-focus .pn:disabled { cursor: default; }
+.perk-focus .pn:hover:not(:disabled) .a { text-decoration: underline; }
+.perk-focus .pn.done .a::before { content: "✓ "; color: #6fcf97; }
+.perk-focus .t { min-width: 0; flex: 1; }
+.perk-focus .a, .perk-focus .b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.perk-focus .a { font-size: 11px; line-height: 1.3; color: var(--text); }
+.perk-focus .pn .a { font: 600 11.5px/1.25 "Malgun Gothic", "Segoe UI", sans-serif; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.perk-focus .b { font-size: 9px; color: var(--muted); } .perk-focus .b.mod { color: var(--warn); } .perk-focus .pn .b { color: #7fd6bd; }
+.perk-focus .b .gbadge { font-size: 8.5px; padding: 0 4px; }
+.pf-legend { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin-top: 12px; font-size: .72rem; color: var(--muted); }
+.pf-legend i { display: inline-block; width: 22px; border-top: 2px solid #3a4757; vertical-align: middle; margin-right: 5px; }
+.pf-legend .given i { border-color: #7fd6bd; }
+.overview-controls button.on { background: #203247; border-color: var(--accent); }
+.ov-perk { cursor: pointer; }
+.ov-perk polygon { fill: #1f2b29; stroke: #7fd6bd; stroke-width: 1.5; }
+.ov-perk:hover polygon { stroke: #fff; }
+.ov-perk.done polygon { fill: #2a5a3c; }
+.ov-perk.sel polygon { stroke: #fff; stroke-width: 4; }
+.ov-perk.dim { opacity: .22; }
+@container (max-width: 883px) { .perk-focus .pf.wide { display: none; } .perk-focus .pf.stacked { display: block; } }
+@container (max-width: 539px) { .perk-focus .pf.stacked { zoom: .74; } }
