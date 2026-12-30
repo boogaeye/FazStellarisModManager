@@ -1091,5 +1091,12 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .pf-legend { display: flex; flex-wrap: wrap; gap: .2rem 1rem; margin-top: 12px; font-size: .72rem; color: var(--muted); }
 .pf-legend i { display: inline-block; width: 22px; border-top: 2px solid #3a4757; vertical-align: middle; margin-right: 5px; }
 .pf-legend .given i { border-color: #7fd6bd; }
+.overview-controls button.on { background: #203247; border-color: var(--accent); }
+.ov-perk { cursor: pointer; }
+.ov-perk polygon { fill: #1f2b29; stroke: #7fd6bd; stroke-width: 1.5; }
+.ov-perk:hover polygon { stroke: #fff; }
+.ov-perk.done polygon { fill: #2a5a3c; }
+.ov-perk.sel polygon { stroke: #fff; stroke-width: 4; }
+.ov-perk.dim { opacity: .22; }
 @container (max-width: 883px) { .perk-focus .pf.wide { display: none; } .perk-focus .pf.stacked { display: block; } }
 @container (max-width: 539px) { .perk-focus .pf.stacked { zoom: .74; } }

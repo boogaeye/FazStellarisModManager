@@ -48,6 +48,35 @@ public class TechOverviewLayoutTests
     }
 
     [Fact]
+    public void Perks_stand_left_of_the_technologies_they_give()
+    {
+        using var tmp = new TempDir();
+        tmp.Write("g/common/technology/00_t.txt", Tree);
+        using var source = ContentSource.FromPath("Base game", Path.Combine(tmp.Path, "g"), isBaseGame: true);
+        var before = TechOverviewLayout.Build(TechDatabase.Build([source]));
+        tmp.Write("g/common/ascension_perks/00.txt", string.Join('\n', Enumerable.Range(0, 5).Select(i => $"ap_{i} = {{ on_enabled = {{ give_technology = y2 }} }}"))
+            + "\nap_two = { on_enabled = { give_technology = p1a add_research_option = p1b } }");
+        using var withPerks = ContentSource.FromPath("Base game", Path.Combine(tmp.Path, "g"), isBaseGame: true);
+
+        var o = TechOverviewLayout.Build(TechDatabase.Build([withPerks]));
+
+        Assert.Empty(before.Perks);
+        Assert.Equal(before.Nodes, o.Nodes);
+        Assert.Equal((before.Width, before.Height), (o.Width, o.Height));
+        Assert.Equal(["p1a", "p1b"], o.Perks.Where(p => p.PerkKey == "ap_two").Select(p => p.TechKey).Order());
+        Assert.Equal(5, o.Perks.Count(p => p.TechKey == "y2"));
+        Assert.Equal(7, o.Perks.Count);
+        Assert.Equal(7, o.Perks.Select(p => (p.X, p.Y)).Distinct().Count());
+        Assert.All(o.Perks, p =>
+        {
+            var node = o.Find(p.TechKey)!;
+            Assert.Equal(node.Y, p.Y);
+            Assert.True(p.X + TechOverviewLayout.PerkWidth <= node.X, "covers its technology");
+            Assert.True(p.X >= node.X - TechOverviewLayout.ColumnGap, "covers the column before");
+        });
+    }
+
+    [Fact]
     public void Cells_order_by_category_then_prerequisite_position_then_name()
     {
         var (db, cleanup) = Db(Tree);

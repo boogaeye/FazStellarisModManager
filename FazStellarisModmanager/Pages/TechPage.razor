@@ -171,7 +171,8 @@
                     <TechOverviewView Overview="OverviewFor(db)" Database="db" IconUri="Tree.IconUri"
                                       IconVersion="@(Tree.IconsReady.IsCompleted ? -1 : Tree.IconCount / 250)"
                                       SelectedKey="@(shownPerk is null ? selectedKey : null)" Route="route" Targets="targets" Researched="researched"
-                                      OnSelect="SelectTech" OnToggleTarget="ToggleTarget" />
+                                      OnSelect="SelectTech" OnToggleTarget="ToggleTarget"
+                                      PerkIconUri="Tree.PerkIconUri" SelectedPerk="@shownPerk?.Key" TakenPerks="TakenPerks" OnSelectPerk="SelectPerk" />
                 }
                 else if (shownPerk is not null)
                 {
