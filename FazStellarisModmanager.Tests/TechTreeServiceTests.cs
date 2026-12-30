@@ -42,6 +42,35 @@ public class TechTreeServiceTests
         Assert.Null(tree.Progress);
     }
 
+    [Fact]
+    public async Task Perks_have_icons_and_the_card_its_pictures()
+    {
+        var (fake, _, tree) = Create();
+        using var _cleanup = fake;
+        fake.Write("user/mod/local/common/ascension_perks/00.txt",
+            "ap_x = { possible = { has_ascension_perk = ap_y } on_enabled = { give_technology = tech_a } }\nap_y = { }\nap_z = { on_enabled = { give_technology = tech_a } }\n");
+        void Picture(string rel)
+        {
+            var path = Path.Combine(fake.GameDir, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, DdsBuilder.Bgra32(1, 1, (9, 9, 9, 255)));
+        }
+        Picture("gfx/interface/icons/ascension_perks/ap_x.dds");
+        Picture("gfx/interface/icons/ascension_perks/ap_y.dds");
+        Picture("gfx/interface/flags/empire_flag_64_frame.dds");
+        Assert.Null(tree.PerkIconUri("ap_x"));
+        Assert.Null(tree.PerkArtUri(PerkArt.Frame));
+
+        await tree.BuildAsync(tree.Choices()[0]);
+        await tree.IconsReady;
+
+        Assert.StartsWith("data:image/png;base64,", tree.PerkIconUri("ap_x"));
+        Assert.StartsWith("data:image/png;base64,", tree.PerkIconUri("AP_Y"));      // needed by ap_x
+        Assert.Null(tree.PerkIconUri("ap_z"));
+        Assert.StartsWith("data:image/png;base64,", tree.PerkArtUri(PerkArt.Frame));
+        Assert.Null(tree.PerkArtUri(PerkArt.Background));                              // not in this game folder
+    }
+
     // Faz Addons as Apply leaves it: mod/faz_addons.mod and its folder with a custom tech; dlc_load.json loads it last when listed.
     static void AddFazAddons(FakeInstall fake, bool listed)
     {

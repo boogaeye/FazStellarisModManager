@@ -120,7 +120,7 @@ public sealed class Localisation
     static string? JoinScripts(string? a, string? b, string separator) =>
         a is null ? b : b is null ? a : a + separator + b;
 
-    string Describe(PdxBlock? trigger) =>
+    internal string Describe(PdxBlock? trigger) =>
         TriggerSummary.Describe(trigger, Get, n => ScriptedTriggers.TryGetValue(n, out var body) ? body : null);
 
     static string Print(PdxBlock? trigger) => trigger is null ? "" : PdxScriptPrinter.Print(trigger);
@@ -239,6 +239,7 @@ public sealed class Localisation
         text = Command.Replace(text, m =>
         {
             var command = m.Groups[1].Value.Trim();
+            if (command.StartsWith('\'')) return ConceptText(command, depth) ?? m.Value;
             if (FunctionText(command, depth) is { } raw) return Clean(raw, depth + 1);
             return ScopeCall(command) switch
             {
@@ -252,9 +253,23 @@ public sealed class Localisation
         return Spaces.Replace(text, " ").Trim();
     }
 
-    // Raw text of a scripted function's default branch, or null when the command is not a known function.
-    string? FunctionText(string command, int depth) =>
-        depth < MaxDepth && !command.Contains('.') && Scripted.Find(command)?.DefaultKey is { } key && _map.TryGetValue(key, out var v) ? v : null;
+    // 'concept_x' -> the concept's name; 'concept_x', text -> the text. Null when the concept has no name.
+    string? ConceptText(string command, int depth)
+    {
+        var end = command.IndexOf('\'', 1);
+        if (end < 0) return null;
+        var rest = command[(end + 1)..].TrimStart();
+        if (rest.StartsWith(',') && rest[1..].Trim() is { Length: > 0 } text) return text;
+        return depth < MaxDepth && _map.TryGetValue(command[1..end], out var name) ? Clean(name, depth + 1) : null;
+    }
+
+    // Raw text of a scripted function's default branch, or null when the command is not a known function. This and Root are the reader's empire.
+    string? FunctionText(string command, int depth)
+    {
+        var dot = command.IndexOf('.');
+        if (dot >= 0 && command[..dot].ToLowerInvariant() is "this" or "root") command = command[(dot + 1)..];
+        return depth < MaxDepth && !command.Contains('.') && Scripted.Find(command)?.DefaultKey is { } key && _map.TryGetValue(key, out var v) ? v : null;
+    }
 
     // "physicist.GetNamePlural" -> ("physicist", "getnameplural") when "physicist" is a job (job_physicist exists);
     // other scopes ([Root.GetName], [fleet.GetName], …) name the reader's own objects and stay as written.

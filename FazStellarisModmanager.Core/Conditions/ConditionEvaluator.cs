@@ -70,6 +70,9 @@ public sealed class ConditionEvaluator(ConditionData data)
 
     static readonly HashSet<string> TooltipText = new(StringComparer.OrdinalIgnoreCase) { "fail_text", "success_text", "text" };
 
+    /// <summary>Entries of a custom_tooltip that are its text, not conditions.</summary>
+    internal static bool IsTooltipText(string key) => TooltipText.Contains(key);
+
     /// <summary>
     /// The root is the implicit AND of all entries. <paramref name="aboutEmpire"/>: whether they are asked of the empire; false for a planet's
     /// or leader's event, where e.g. has_trait means the leader's.
@@ -88,46 +91,32 @@ public sealed class ConditionEvaluator(ConditionData data)
         var nodes = new List<ConditionNode>();
         for (var i = 0; i < entries.Count; i++)
         {
-            if (c.Scope == Scope.Basic || !IsBranch(entries[i], "if"))
-            {
-                nodes.Add(Entry(entries[i], c));
-                continue;
-            }
-            var branches = new List<PdxEntry> { entries[i] };
-            while (i + 1 < entries.Count && IsBranch(entries[i + 1], "else_if")) branches.Add(entries[++i]);
-            if (i + 1 < entries.Count && IsBranch(entries[i + 1], "else")) branches.Add(entries[++i]);
-            nodes.Add(Branches(branches, c));
+            if (c.Scope != Scope.Basic && IfChain.Is(entries[i], "if")) nodes.Add(Branches(IfChain.Take(entries, ref i), c));
+            else nodes.Add(Entry(entries[i], c));
         }
         return nodes;
     }
-
-    static bool IsBranch(PdxEntry e, string key) => e.Value is PdxBlock && e.Key.Equals(key, StringComparison.OrdinalIgnoreCase);
-
-    static bool IsLimit(PdxEntry e) => IsBranch(e, "limit");
 
     // The first branch whose limit holds decides; without one (and without an else) nothing is asked. While a limit is undecided, every
     // branch that may still be the one has to give the same answer.
     ConditionNode Branches(List<PdxEntry> branches, Context c)
     {
+        if (IfChain.IsUnusual(branches))
+            return Chain(Truth.Unknown, branches.Select(b => new ConditionNode(b.Key, Truth.Unknown, UnknownEntries((PdxBlock)b.Value))).ToList());
         var nodes = new List<ConditionNode>();
         var possible = new List<Truth>();
         var decided = false;
         foreach (var branch in branches)
         {
-            var body = (PdxBlock)branch.Value;
-            var limits = body.Entries.Where(IsLimit).Select(l =>
+            var limits = IfChain.Limits(branch).Select(l =>
             {
-                var inner = Entries((PdxBlock)l.Value, c);
-                return new ConditionNode(l.Key, And(inner.Select(x => x.Result)), inner);
+                var inner = Entries(l, c);
+                return new ConditionNode("limit", And(inner.Select(x => x.Result)), inner);
             }).ToList();
-            var contents = Entries(body.Entries.Where(e => !IsLimit(e)).ToList(), c);
+            var contents = Entries(IfChain.Contents(branch), c);
             var result = And(contents.Select(x => x.Result));
-            var isElse = IsBranch(branch, "else");
-            if (limits.Count == 0 && IsBranch(branch, "if") || limits.Count > 0 && isElse
-                || body.Entries.Any(e => IsBranch(e, "else") || IsBranch(e, "else_if")))
-                return Unusual(branches);
             // An else_if without a limit may or may not be asked.
-            var holds = isElse ? Truth.True : limits.Count == 0 ? Truth.Unknown : And(limits.Select(l => l.Result));
+            var holds = IfChain.Is(branch, "else") ? Truth.True : limits.Count == 0 ? Truth.Unknown : And(limits.Select(l => l.Result));
             var applies = !decided && holds != Truth.False;
             if (applies) possible.Add(result);
             decided |= holds == Truth.True;
@@ -135,18 +124,11 @@ public sealed class ConditionEvaluator(ConditionData data)
         }
         if (!decided) possible.Add(Truth.True);
         var answer = possible.Distinct().Count() == 1 ? possible[0] : Truth.Unknown;
-        return nodes.Count == 1 ? nodes[0] with { Result = answer } : Chain(answer, nodes);
+        return Chain(answer, nodes);
     }
 
     static ConditionNode Chain(Truth answer, IReadOnlyList<ConditionNode> branches) =>
-        new(string.Join(" / ", branches.Select(n => n.Text)), answer, branches);
-
-    // An if without a limit, an else with one, or an else inside the if: what the game makes of it isn't known.
-    static ConditionNode Unusual(List<PdxEntry> branches)
-    {
-        var nodes = branches.Select(b => new ConditionNode(b.Key, Truth.Unknown, UnknownEntries((PdxBlock)b.Value))).ToList();
-        return nodes.Count == 1 ? nodes[0] : Chain(Truth.Unknown, nodes);
-    }
+        branches.Count == 1 ? branches[0] with { Result = answer } : new(string.Join(" / ", branches.Select(n => n.Text)), answer, branches);
 
     ConditionNode Entry(PdxEntry e, Context c)
     {

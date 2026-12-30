@@ -53,16 +53,20 @@ public sealed class TechDatabase
     readonly Dictionary<string, IReadOnlyList<string>> _dependents;
     readonly IReadOnlyDictionary<string, IReadOnlyList<Unlock>> _unlocks;
     readonly GrantIndex _grants;
+    readonly ILookup<string, AscensionPerk> _perksGiving;
 
     TechDatabase(Dictionary<string, Tech> techs, Dictionary<string, IReadOnlyList<string>> dependents, List<string> warnings, List<string> sourceNames,
         IReadOnlyDictionary<string, IReadOnlyList<Unlock>> unlocks, SpriteIndex sprites, GrantIndex grants,
-        IReadOnlyDictionary<string, PdxBlock> scriptedTriggers, ConditionData conditionData, Localisation localisation, ScriptLibrary scripts)
+        IReadOnlyDictionary<string, PdxBlock> scriptedTriggers, ConditionData conditionData, Localisation localisation, ScriptLibrary scripts, IReadOnlyList<AscensionPerk> perks)
     {
         Techs = techs;
         Localisation = localisation;
         Scripts = scripts;
         ScriptedTriggers = scriptedTriggers;
         ConditionData = conditionData;
+        Perks = perks;
+        _perksGiving = perks.SelectMany(p => p.Gives.Select(g => (g.TechKey, Perk: p)))
+            .ToLookup(x => x.TechKey, x => x.Perk, StringComparer.OrdinalIgnoreCase);
         Conditions = new ConditionEvaluator(conditionData);
         _dependents = dependents;
         Warnings = warnings.Distinct().ToList();
@@ -92,6 +96,17 @@ public sealed class TechDatabase
 
     /// <summary>Events and other game objects that give, progress or offer the tech: events first, then others, each by name.</summary>
     public IReadOnlyList<GrantSource> GrantSources(string techKey) => _grants.For(techKey);
+
+    /// <summary>The ascension perks that give, progress or offer technologies, by name. Those that can never be picked are left out.</summary>
+    public IReadOnlyList<AscensionPerk> Perks { get; }
+
+    /// <summary>One of <see cref="Perks"/>, or null.</summary>
+    public AscensionPerk? Perk(string key) => Perks.FirstOrDefault(p => p.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+
+    public IReadOnlyList<AscensionPerk> PerksGiving(string techKey) => _perksGiving[techKey].ToList();
+
+    /// <summary>The name of any ascension perk, also of one that gives no technologies; its key when it has none.</summary>
+    public string PerkName(string key) => AscensionPerks.Name(Localisation, key);
 
     /// <summary>An event that grants some tech, by id; null for other events.</summary>
     public GameEvent? Event(string id) => _grants.Event(id);
@@ -216,6 +231,7 @@ public sealed class TechDatabase
         SpriteIndex sprites;
         IReadOnlyDictionary<string, PdxBlock> scriptedTriggers = new Dictionary<string, PdxBlock>();
         ConditionData conditionData;
+        var globals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         Localisation loc;
         try
         {
@@ -223,7 +239,6 @@ public sealed class TechDatabase
             var techFiles = Winners(sources, TechFolder, topLevelOnly: true);
             var variableFiles = Winners(sources, VariablesFolder, topLevelOnly: false);
 
-            var globals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             // Conditions only use constants that every file agrees on: which definition the game keeps isn't certain.
             var argued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var f in variableFiles.Values.OrderBy(f => f.Rel, LoadOrder))
@@ -316,7 +331,7 @@ public sealed class TechDatabase
 
         progress?.Report("Finding events and other sources that grant technologies…");
         var grants = grantScan.GetAwaiter().GetResult();
-        var library = grantRead.GetAwaiter().GetResult().Library;
+        var grantFiles = grantRead.GetAwaiter().GetResult();
         warnings.AddRange(unlockWarnings);
         warnings.AddRange(spriteWarnings);
         warnings.AddRange(grantWarnings);
@@ -334,7 +349,7 @@ public sealed class TechDatabase
             .Where(n => techs.Values.Any(t => t.Source.SourceName == n)).ToList();
         return new TechDatabase(techs,
             dependents.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.Order(StringComparer.Ordinal).ToList(), StringComparer.OrdinalIgnoreCase),
-            warnings, sourceNames, unlocks, sprites, grants, scriptedTriggers, conditionData, loc, library);
+            warnings, sourceNames, unlocks, sprites, grants, scriptedTriggers, conditionData, loc, grantFiles.Library, AscensionPerks.Build(grantFiles, grants, techs, loc, globals));
     }
 
     static Dictionary<string, FileWinner> Winners(IReadOnlyList<ContentSource> sources, string folder, bool topLevelOnly)

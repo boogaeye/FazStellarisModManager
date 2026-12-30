@@ -5,6 +5,9 @@ using FazStellarisModmanager.Core.Lists;
 
 namespace FazStellarisModmanager.Core.Technology;
 
+/// <summary>Pictures of the game's ascension perk card and tooltip.</summary>
+public enum PerkArt { Background, Frame, Line, Yes, No, Physics, Society, Engineering }
+
 /// <summary>Which mod list to build from: ListName null = the mods enabled in dlc_load.json.</summary>
 public sealed record TechTreeChoice(string Label, string? ListName);
 
@@ -165,6 +168,31 @@ public sealed class TechTreeService
     /// <summary>PNG data URI for one empire-dependent variant of a stat bonus (index into <see cref="StatBonus.Variants"/>), or null.</summary>
     public string? BonusIconUri(StatBonus bonus, int variant) => _current?.Icons.TryGetValue(VariantKey(bonus, variant), out var u) == true ? u : null;
 
+    /// <summary>PNG data URI of an ascension perk's icon, for perks that give technologies and those they need, or null (memo lookup, no IO).</summary>
+    public string? PerkIconUri(string key) => _current?.Icons.TryGetValue(PerkKey(key), out var u) == true ? u : null;
+
+    /// <summary>PNG data URI of a picture of the game's perk card, or null when the game has no such file (memo lookup, no IO).</summary>
+    public string? PerkArtUri(PerkArt art) => _current?.Icons.TryGetValue(ArtKey(art), out var u) == true ? u : null;
+
+    static readonly (PerkArt Art, string Path)[] PerkArtFiles =
+    [
+        (PerkArt.Background, "gfx/interface/planetview/planet_view_middle.dds"),
+        (PerkArt.Frame, "gfx/interface/flags/empire_flag_64_frame.dds"),
+        (PerkArt.Line, "gfx/interface/planetview/line_medium.dds"),
+        (PerkArt.Yes, "gfx/interface/icons/text_icons/trigger_yes.dds"),
+        (PerkArt.No, "gfx/interface/icons/text_icons/trigger_no.dds"),
+        (PerkArt.Physics, "gfx/interface/icons/resources/physics_research.dds"),
+        (PerkArt.Society, "gfx/interface/icons/resources/society_research.dds"),
+        (PerkArt.Engineering, "gfx/interface/icons/resources/engineering_research.dds"),
+    ];
+
+    // The card's background is 562 pixels wide; the pictures are kept at their own size.
+    const int PerkArtSize = 600;
+
+    static string ArtKey(PerkArt art) => $"art:{art}";
+
+    static string PerkKey(string key) => $"u:{AscensionPerks.Folder}/{key}";
+
     static string UnlockKey(Unlock u) => $"u:{u.KindFolder}/{u.Id}";
 
     static string BonusKey(StatBonus b) => b.IsNegative ? $"m:{b.Key}:neg" : $"m:{b.Key}";
@@ -189,36 +217,33 @@ public sealed class TechTreeService
             bool Exists(string path) => gfxFiles.Contains(path.Replace((char)92, '/'));
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var work = new List<(string Key, Func<IconRef?> Resolve)>();
+            var work = new List<(string Key, Func<IconRef?> Resolve, int Size)>();
+            void Add(string key, Func<IconRef?> resolve, int size = IconCache.MaxIconSize)
+            {
+                if (seen.Add(key)) work.Add((key, resolve, size));
+            }
+            foreach (var (art, path) in PerkArtFiles) Add(ArtKey(art), () => new IconRef(path), PerkArtSize);
+            foreach (var perk in db.Perks.SelectMany(p => p.NeedsPerks.Append(p.Key)))
+                Add(PerkKey(perk), () => IconResolver.ForUnlock(null, null, AscensionPerks.Folder, perk, db.Sprites, Exists));
             foreach (var t in db.Techs.Values)
-                if (!string.IsNullOrEmpty(t.IconKey) && seen.Add(t.IconKey))
-                {
-                    var key = t.IconKey;
-                    work.Add((key, () => IconResolver.ForTech(key)));
-                }
+                if (!string.IsNullOrEmpty(t.IconKey)) Add(t.IconKey, () => IconResolver.ForTech(t.IconKey));
             foreach (var u in db.AllUnlocks)
-                if (seen.Add(UnlockKey(u)))
+                Add(UnlockKey(u), () => IconResolver.ForUnlock(u.Icon, u.IconFrame, u.KindFolder, u.Id, db.Sprites, Exists));
+            foreach (var b in db.Techs.Values.SelectMany(t => t.Details.Bonuses).Concat(db.Perks.SelectMany(p => p.Bonuses)))
+            {
+                Add(BonusKey(b), () => IconResolver.ForBonus(b, Exists, db.Sprites));
+                for (var i = 0; i < b.Variants.Count; i++)
                 {
-                    var unlock = u;
-                    work.Add((UnlockKey(u), () => IconResolver.ForUnlock(unlock.Icon, unlock.IconFrame, unlock.KindFolder, unlock.Id, db.Sprites, Exists)));
+                    var variant = b with { IconTag = b.Variants[i].IconTag };
+                    Add(VariantKey(b, i), () => IconResolver.ForBonus(variant, Exists, db.Sprites));
                 }
-            foreach (var b in db.Techs.Values.SelectMany(t => t.Details.Bonuses))
-                if (seen.Add(BonusKey(b)))
-                {
-                    var bonus = b;
-                    work.Add((BonusKey(b), () => IconResolver.ForBonus(bonus, Exists, db.Sprites)));
-                    for (var i = 0; i < b.Variants.Count; i++)
-                    {
-                        var variant = bonus with { IconTag = b.Variants[i].IconTag };
-                        work.Add((VariantKey(b, i), () => IconResolver.ForBonus(variant, Exists, db.Sprites)));
-                    }
-                }
+            }
 
             var done = 0;
             await Parallel.ForEachAsync(work, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, (item, token) =>
             {
                 var icon = item.Resolve();
-                var uri = icon is null ? null : _icons.DataUri(tree.Sources, icon);
+                var uri = icon is null ? null : _icons.DataUri(tree.Sources, icon, item.Size);
                 if (uri is not null) tree.Icons[item.Key] = uri;
                 Report($"Loading icons… {Interlocked.Increment(ref done)}/{work.Count}", force: false);
                 return ValueTask.CompletedTask;

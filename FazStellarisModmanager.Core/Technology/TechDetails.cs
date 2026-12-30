@@ -67,10 +67,7 @@ public static class TechDetailsBuilder
             block.GetBlock(name) is { } b && PdxScriptPrinter.Print(b, Annotate) is { Length: > 0 } text ? text : null;
 
         var modifierEntries = (block.GetBlock("modifier")?.Entries ?? []).Where(e => e.Value is string).ToList();
-        var bonuses = modifierEntries
-            .Where(e => !NotBonuses.Contains(e.Key))
-            .Select(e => Bonus(e.Key, (string)e.Value, loc, locals, globals))
-            .ToList();
+        var bonuses = Bonuses(block.GetBlock("modifier"), loc, locals, globals);
 
         var custom = new List<CustomUnlock>();
         foreach (var e in modifierEntries)
@@ -111,6 +108,12 @@ public static class TechDetailsBuilder
             Script("potential"),
             PdxScriptPrinter.PrintNamed(key, block, Annotate));
     }
+
+    /// <summary>The entries of a modifier block, without its texts.</summary>
+    internal static List<StatBonus> Bonuses(PdxBlock? modifier, Localisation loc,
+        IReadOnlyDictionary<string, string> locals, IReadOnlyDictionary<string, string> globals) =>
+        (modifier?.Entries ?? []).Where(e => e.Value is string && !NotBonuses.Contains(e.Key))
+            .Select(e => Bonus(e.Key, (string)e.Value, loc, locals, globals)).ToList();
 
     /// <summary>_mult values show as signed percentages, _add values as signed numbers, anything else as written. Name from mod_KEY localisation.</summary>
     public static StatBonus Bonus(string key, string raw, Localisation loc,

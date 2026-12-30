@@ -64,14 +64,8 @@ public sealed class IconCache(string directory)
         var path = Path.Combine(directory, Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(id))) + ".png");
         try
         {
-            byte[] png;
-            if (File.Exists(path))
-            {
-                png = File.ReadAllBytes(path);
-                try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { }
-            }
-            else
+            var png = Cached(path);
+            if (png is null)
             {
                 byte[] dds;
                 using (var stream = source.Open(rel))
@@ -84,16 +78,43 @@ public sealed class IconCache(string directory)
                 if (icon.Frames > 1 && w >= icon.Frames) (w, h, rgba) = CropFrame(w, h, rgba, icon.Frame, icon.Frames);
                 if (w > maxSize || h > maxSize) (w, h, rgba) = Downscale(w, h, rgba, maxSize);
                 png = PngEncoder.Encode(w, h, rgba);
-                Directory.CreateDirectory(directory);
-                var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllBytes(tmp, png);
-                File.Move(tmp, path, overwrite: true);
+                Save(path, png);
             }
             return "data:image/png;base64," + Convert.ToBase64String(png);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return null;
+        }
+    }
+
+    // Icons that share a picture are loaded at the same time, so the file can be in use by another thread: then this one goes without it.
+    static byte[]? Cached(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var png = File.ReadAllBytes(path);
+            try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return png;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    void Save(string path, byte[] png)
+    {
+        var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllBytes(tmp, png);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(tmp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 

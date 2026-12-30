@@ -75,6 +75,26 @@ public class LocalisationTests
     }
 
     [Fact]
+    public void Concepts_read_as_their_name_or_the_text_given_with_them()
+    {
+        var loc = new Localisation();
+        loc.AddText("l_english:\n a:0 \"Repair any ['concept_wonder'] or ['concept_wonder', big §Hthing§!]\"\n b:0 \"See ['concept_unknown']\"\n concept_wonder:0 \"$wonder$\"\n wonder:0 \"Galactic Wonder\"\n");
+
+        Assert.Equal("Repair any Galactic Wonder or big thing", loc.Get("a"));
+        Assert.Equal("See ['concept_unknown']", loc.Get("b"));
+    }
+
+    [Fact]
+    public void Scripted_texts_of_the_reader_read_as_their_default()
+    {
+        var loc = new Localisation { Scripted = new ScriptedLoc() };
+        loc.Scripted.AddText("defined_text = { name = GetPatron text = { trigger = { always = no } localization_key = known } default = unknown }");
+        loc.AddText("l_english:\n a:0 \"With [This.GetPatron] and [Root.GetPatron] of [Root.GetName], [From.GetPatron]\"\n known:0 \"K\"\n unknown:0 \"an §HUnknown Entity§!\"\n");
+
+        Assert.Equal("With an Unknown Entity and an Unknown Entity of [Root.GetName], [From.GetPatron]", loc.Get("a"));
+    }
+
+    [Fact]
     public void Reference_cycles_terminate()
     {
         var loc = new Localisation();
