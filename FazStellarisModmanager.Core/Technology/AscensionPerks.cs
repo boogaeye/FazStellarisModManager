@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using FazStellarisModmanager.Core.Conditions;
 using FazStellarisModmanager.Core.Descriptors;
 
@@ -34,6 +35,9 @@ public sealed record AscensionPerk(
     IReadOnlyList<string> NeedsPerks,
     PdxBlock? Possible,
     PdxBlock? Potential);
+
+/// <summary>Part of a text: with a key it is the name of a technology or perk that can be opened.</summary>
+public sealed record TextPiece(string Text, string? Key = null, bool IsPerk = false);
 
 /// <summary>A line of a perk's requirements; Mark is null without a live game, Children for "One of" and conditional parts.</summary>
 public sealed record PerkRequirement(string Text, Truth? Mark, IReadOnlyList<PerkRequirement> Children);
@@ -88,7 +92,7 @@ public static class AscensionPerks
                 file.Src,
                 gives[key].OrderBy(g => techs[g.TechKey].Tier ?? 0).ThenBy(g => techs[g.TechKey].Name, StringComparer.OrdinalIgnoreCase).ToList(),
                 TechDetailsBuilder.Bonuses(block.GetBlock("modifier"), loc, locals, globals),
-                Texts(block, loc),
+                Texts(block, loc, gives[key].Select(g => techs[g.TechKey].Name).ToList()),
                 Variables(walker, block, globals),
                 needsTechs.Select(t => techs.TryGetValue(t, out var tech) ? tech.Key : null).OfType<string>().Distinct().ToList(),
                 // Versions of one perk share its name: one of them is enough, if possible one that is shown itself.
@@ -175,12 +179,39 @@ public static class AscensionPerks
         string Fill(string value) => value.StartsWith('@') && locals.ContainsKey(value[1..]) ? ScriptedVariables.Resolve(value, locals, locals) : value;
     }
 
-    static List<string> Texts(PdxBlock perk, Localisation loc)
+    static List<string> Texts(PdxBlock perk, Localisation loc, IReadOnlyList<string> given)
     {
         var keys = new[] { perk, perk.GetBlock("modifier"), perk.GetBlock("on_enabled") }.OfType<PdxBlock>()
             .SelectMany(b => b.Entries).Where(e => Is(e, "custom_tooltip") || Is(e, "custom_tooltip_with_modifiers"))
             .Select(e => e.Value).OfType<string>();
-        return keys.Select(loc.Get).OfType<string>().Where(t => t.Length > 0).Distinct().ToList();
+        return keys.Select(loc.Get).OfType<string>().Where(t => t.Length > 0 && !OnlyListsGiven(t)).Distinct().ToList();
+
+        // "Research options gained:" and the names: the panel lists them with their icons anyway.
+        bool OnlyListsGiven(string text)
+        {
+            var lines = text.Split('\n').Select(l => l.Trim(' ', '-', '•', '\t')).Where(l => l.Length > 0 && !l.EndsWith(':')).ToList();
+            return lines.Count > 0 && lines.All(l => given.Contains(l, StringComparer.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>The text with the names of the technologies and perks <paramref name="perk"/> needs as pieces of their own.</summary>
+    public static IReadOnlyList<TextPiece> Pieces(AscensionPerk perk, TechDatabase db, string text)
+    {
+        var names = perk.NeedsTechs.Select(k => (Name: db.Techs[k].Name, Key: k, IsPerk: false))
+            .Concat(perk.NeedsPerks.Select(k => (Name: db.PerkName(k), Key: k, IsPerk: true)))
+            .Where(n => n.Name.Length > 0).OrderByDescending(n => n.Name.Length).ToList();
+        if (names.Count == 0) return [new TextPiece(text)];
+        var pieces = new List<TextPiece>();
+        var at = 0;
+        foreach (Match m in Regex.Matches(text, $@"(?<!\w)(?:{string.Join('|', names.Select(n => Regex.Escape(n.Name)))})(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            if (m.Index > at) pieces.Add(new TextPiece(text[at..m.Index]));
+            var name = names.First(n => n.Name.Equals(m.Value, StringComparison.OrdinalIgnoreCase));
+            pieces.Add(new TextPiece(m.Value, name.Key, name.IsPerk));
+            at = m.Index + m.Length;
+        }
+        if (at < text.Length) pieces.Add(new TextPiece(text[at..]));
+        return pieces;
     }
 
     // Variables changed on the empire itself. Setting one to 0, or to what is otherwise added, only starts it.

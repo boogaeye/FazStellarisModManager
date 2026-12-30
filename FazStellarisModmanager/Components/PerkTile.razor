@@ -1,0 +1,17 @@
+@* The entry the game shows when picking a perk: 470 x 83. *@
+<button type="button" class="perk-tile @(Wide ? "wide" : "")" title="@Perk.Key" @onclick="() => OnSelect.InvokeAsync(Perk.Key)">
+    <PerkHex PerkKey="@Perk.Key" Tree="Tree" />
+    <span class="ln"></span>
+    <span class="nm">@Perk.Name</span>
+    <span class="ds">@Perk.Description</span>
+    @if (Taken) { <span class="tk" title="Your empire has this perk">✓</span> }
+</button>
+
+@code {
+    [Parameter, EditorRequired] public AscensionPerk Perk { get; set; } = default!;
+    [Parameter, EditorRequired] public TechTreeService Tree { get; set; } = default!;
+    [Parameter] public bool Taken { get; set; }
+    /// <summary>As wide as the panel around it instead of the game's width.</summary>
+    [Parameter] public bool Wide { get; set; }
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+}

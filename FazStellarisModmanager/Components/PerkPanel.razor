@@ -1,0 +1,129 @@
+@using FazStellarisModmanager.Core.Conditions
+@* The side panel of a perk, after the game's tooltip. *@
+<div class="perk-panel">
+    <div class="ph">
+        <PerkHex PerkKey="@Perk.Key" Tree="Tree" />
+        <div>
+            <div class="pt">@Perk.Name</div>
+            <div class="pk">Ascension perk</div>
+            @if (Facts?.Perks.Contains(Perk.Key) == true) { <div class="g">✓ You have this perk</div> }
+        </div>
+    </div>
+    @if (Perk.Description is not null) { <p class="pd">@Perk.Description</p> }
+
+    @if (Perk.Bonuses.Count > 0 || Perk.Texts.Count > 0)
+    {
+        <h5>Effects</h5>
+        @foreach (var b in Perk.Bonuses)
+        {
+            <div title="@($"{b.Key} = {b.RawValue}")">@b.Name: <span class="@(b.IsNegative ? "r" : "g")">@b.Display</span></div>
+        }
+        @foreach (var text in Perk.Texts) { <div class="pd">@text</div> }
+    }
+
+    <h5>@(_onlyOptions ? "Research options gained" : "Technologies gained")</h5>
+    @foreach (var g in Perk.Gives)
+    {
+        var tech = Database.Techs[g.TechKey];
+        <div class="row tech">
+            @if (Tree.PerkArtUri(AreaArt(tech.Area)) is { } area) { <img src="@area" alt="@tech.Area" title="@tech.Area" /> }
+            <TechIcon Uri="@Tree.IconUri(tech)" Size="24" />
+            <button type="button" class="lk" @onclick="() => OnSelectTech.InvokeAsync(tech.Key)">@tech.Name</button>
+            @if (!_onlyOptions) { <span class="gbadge @GrantText.BadgeClass(g.Grant.Grants)">@GrantText.Badge(g.Grant.Grants)</span> }
+            @if (Researched.Contains(tech.Key)) { <span class="g" title="Researched">✓</span> }
+        </div>
+    }
+
+    @if (Perk.Variables.Count > 0)
+    {
+        <h5>Changes variables</h5>
+        @foreach (var v in Perk.Variables)
+        {
+            <div class="var">@v.Variable@(v.IsSet ? " = " : ": ")<span class="@(v.IsSet || !v.Value.StartsWith('-') ? "g" : "r")">@v.Value</span></div>
+        }
+    }
+
+    <h5>Requirements</h5>
+    @if (_requirements.Count == 0) { <div class="pk">None.</div> }
+    @RequirementList(_requirements, 0)
+    @if (_offered is { } offered)
+    {
+        <div class="row offered">
+            @MarkOf(offered)
+            <span>@(offered switch
+            {
+                Truth.True => "The game offers this perk to your empire",
+                Truth.False => "The game doesn't offer this perk to your empire",
+                _ => "Can't be told: whether the game offers this perk to your empire",
+            })</span>
+        </div>
+    }
+    @if (Facts is null) { <div class="pk">Live game data needed for ✓/✗ marks.</div> }
+
+    <div class="foot">From @Perk.Source.SourceName · @Perk.Source.File<br /><code>@Perk.Key</code></div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AscensionPerk Perk { get; set; } = default!;
+    [Parameter, EditorRequired] public TechDatabase Database { get; set; } = default!;
+    [Parameter, EditorRequired] public TechTreeService Tree { get; set; } = default!;
+    [Parameter] public IReadOnlySet<string> Researched { get; set; } = new HashSet<string>();
+    /// <summary>The viewer's empire from the live game; null lists the requirements without marks.</summary>
+    [Parameter] public EmpireFacts? Facts { get; set; }
+    [Parameter] public EventCallback<string> OnSelectTech { get; set; }
+    [Parameter] public EventCallback<string> OnSelectPerk { get; set; }
+
+    AscensionPerk? _shown;
+    EmpireFacts? _evaluatedFacts;
+    IReadOnlyList<PerkRequirement> _requirements = [];
+    Truth? _offered;
+    bool _onlyOptions;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_shown, Perk) && ReferenceEquals(_evaluatedFacts, Facts)) return;
+        (_shown, _evaluatedFacts) = (Perk, Facts);
+        _requirements = AscensionPerks.Requirements(Perk, Database, Facts);
+        _offered = AscensionPerks.Offered(Perk, Database, Facts);
+        _onlyOptions = Perk.Gives.All(g => GrantText.BadgeClass(g.Grant.Grants) == "opt");
+    }
+
+    RenderFragment RequirementList(IReadOnlyList<PerkRequirement> list, int depth) => __builder =>
+    {
+        foreach (var r in list)
+        {
+            <div class="row" style="@(depth > 0 ? $"padding-left:{depth * 18}px" : null)">
+                @if (r.Mark is { } mark) { @MarkOf(mark) }
+                <span>
+                    @foreach (var piece in AscensionPerks.Pieces(Perk, Database, r.Text))
+                    {
+                        if (piece.Key is null) { @piece.Text }
+                        else if (piece.IsPerk && Database.Perk(piece.Key) is null) { <span class="y">@piece.Text</span> }
+                        else { <button type="button" class="lk" @onclick="() => (piece.IsPerk ? OnSelectPerk : OnSelectTech).InvokeAsync(piece.Key)">@piece.Text</button> }
+                    }
+                </span>
+            </div>
+            @RequirementList(r.Children, depth + 1)
+        }
+    };
+
+    RenderFragment MarkOf(Truth mark) => __builder =>
+    {
+        var art = mark switch { Truth.True => Tree.PerkArtUri(PerkArt.Yes), Truth.False => Tree.PerkArtUri(PerkArt.No), _ => null };
+        if (art is not null)
+        {
+            <img src="@art" alt="@ConditionView.MarkChar(mark)" title="@ConditionView.MarkTitle(mark)" />
+        }
+        else
+        {
+            <span class="mk @(mark == Truth.True ? "g" : mark == Truth.False ? "r" : "")" title="@ConditionView.MarkTitle(mark)">@ConditionView.MarkChar(mark)</span>
+        }
+    };
+
+    static PerkArt AreaArt(TechArea area) => area switch
+    {
+        TechArea.Society => PerkArt.Society,
+        TechArea.Engineering => PerkArt.Engineering,
+        _ => PerkArt.Physics,
+    };
+}

@@ -1,0 +1,87 @@
+@using System.Globalization
+@* The perk's card with what it needs and what it gives. Both layouts are there; the width decides which one shows (site.css). *@
+<div class="perk-focus">
+    @foreach (var layout in _layouts)
+    {
+        <div class="pf @(layout.IsStacked ? "stacked" : "wide")" style="@($"width:{F(layout.Width)}px;height:{F(layout.Height)}px")">
+            <svg width="@F(layout.Width)" height="@F(layout.Height)">
+                @foreach (var l in layout.Lines)
+                {
+                    <path class="@(l.IsGiven ? "given" : "")" d="@Curve(l, layout.IsStacked)" />
+                }
+            </svg>
+            @foreach (var label in layout.Labels)
+            {
+                <div class="pf-label" style="@At(label.X, label.Y)">@label.Text</div>
+            }
+            @foreach (var n in layout.Needs)
+            {
+                <div class="pf-node" @key="@("needs " + n.Key)" style="@At(n.X, n.Y)">
+                    @if (n.IsPerk) { @PerkNode(n.Key) } else { @TechNode(Database.Techs[n.Key], null) }
+                </div>
+            }
+            <div class="pf-node" style="@At(layout.CardX, layout.CardY)">
+                <PerkTile Perk="Perk" Tree="Tree" Taken="Taken.Contains(Perk.Key)" OnSelect="OnSelectPerk" />
+            </div>
+            @foreach (var (n, given) in layout.Gives.Zip(Perk.Gives))
+            {
+                <div class="pf-node" @key="@("gives " + n.Key)" style="@At(n.X, n.Y)">@TechNode(Database.Techs[n.Key], given.Grant)</div>
+            }
+        </div>
+    }
+    <div class="pf-legend">
+        <span class="given"><i></i>the perk gives this technology</span>
+        <span><i></i>needed for the perk</span>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AscensionPerk Perk { get; set; } = default!;
+    [Parameter, EditorRequired] public TechDatabase Database { get; set; } = default!;
+    [Parameter, EditorRequired] public TechTreeService Tree { get; set; } = default!;
+    [Parameter] public IReadOnlySet<string> Researched { get; set; } = new HashSet<string>();
+    /// <summary>The perks the viewer's empire has.</summary>
+    [Parameter] public IReadOnlySet<string> Taken { get; set; } = new HashSet<string>();
+    [Parameter] public EventCallback<string> OnSelectTech { get; set; }
+    [Parameter] public EventCallback<string> OnSelectPerk { get; set; }
+
+    AscensionPerk? _shown;
+    PerkFocusLayout[] _layouts = [];
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_shown, Perk)) return;
+        _shown = Perk;
+        _layouts = [PerkFocusLayout.Build(Perk), PerkFocusLayout.Build(Perk, stacked: true)];
+    }
+
+    RenderFragment PerkNode(string key) => @<button type="button" class="pn @(Taken.Contains(key) ? "done" : "")" disabled="@(Database.Perk(key) is null)"
+            title="@(Database.Perk(key) is null ? $"{key}: gives no technologies" : key)" @onclick="() => OnSelectPerk.InvokeAsync(key)">
+        <PerkHex PerkKey="@key" Tree="Tree" Size="48" />
+        <span class="t"><span class="a">@Database.PerkName(key)</span><span class="b">Ascension perk</span></span>
+    </button>;
+
+    RenderFragment TechNode(Tech t, GrantSource? grant) => @<button type="button" class="tn @t.Area.ToString().ToLowerInvariant() @(Researched.Contains(t.Key) ? "done" : "")"
+            title="@($"{t.Name} ({t.Key})")" @onclick="() => OnSelectTech.InvokeAsync(t.Key)">
+        <TechIcon Uri="@Tree.IconUri(t)" Size="26" />
+        <span class="t">
+            <span class="a">@t.Name</span>
+            <span class="b @(t.ChangedByMods ? "mod" : "")">
+                @if (grant is not null) { <span class="gbadge @GrantText.BadgeClass(grant.Grants)">@GrantText.Badge(grant.Grants)</span> }
+                T@(t.IsRepeatable ? "R" : t.Tier?.ToString(CultureInfo.InvariantCulture) ?? "?") · @t.Source.SourceName
+            </span>
+        </span>
+    </button>;
+
+    static string At(double x, double y) => $"left:{F(x)}px;top:{F(y)}px";
+
+    static string Curve(PerkFocusLine l, bool stacked)
+    {
+        double dx = (l.X2 - l.X1) / 2, dy = (l.Y2 - l.Y1) / 2;
+        return stacked
+            ? $"M{F(l.X1)},{F(l.Y1)} C{F(l.X1)},{F(l.Y1 + dy)} {F(l.X2)},{F(l.Y2 - dy)} {F(l.X2)},{F(l.Y2)}"
+            : $"M{F(l.X1)},{F(l.Y1)} C{F(l.X1 + dx)},{F(l.Y1)} {F(l.X2 - dx)},{F(l.Y2)} {F(l.X2)},{F(l.Y2)}";
+    }
+
+    static string F(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+}

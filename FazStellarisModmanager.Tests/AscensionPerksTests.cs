@@ -117,6 +117,34 @@ public sealed class AscensionPerksTests : IDisposable
     }
 
     [Fact]
+    public void A_text_that_only_lists_the_technologies_given_is_left_out()
+    {
+        var db = Build("""
+            ap_giver = { on_enabled = { custom_tooltip = list_text custom_tooltip = more_text give_technology = tech_a add_research_option = tech_b } }
+            """);
+        _tmp.Write("base/localisation/english/y_l_english.yml",
+            "l_english:\n list_text:0 \"Research options gained:\\n £physics£ §YAlpha§!\\n - $tech_b$\"\n more_text:0 \"Options:\\n Alpha\\n Opens the way to Gamma\"\n");
+        db = TechDatabase.Build(_sources);
+        Assert.Equal(["Options:\n Alpha\n Opens the way to Gamma"], db.Perks[0].Texts);
+    }
+
+    [Fact]
+    public void Names_of_what_it_needs_are_found_in_a_text()
+    {
+        var db = Build("""
+            ap_giver = { possible = { has_technology = tech_a has_technology = tech_b has_ascension_perk = ap_plain has_ascension_perk = ap_rival } on_enabled = { give_technology = tech_c } }
+            ap_plain = { }
+            ap_rival = { }
+            """);
+        _tmp.Write("base/localisation/english/y_l_english.yml", "l_english:\n tech_b:0 \"Alpha Two\"\n");
+        db = TechDatabase.Build(_sources);
+        var pieces = AscensionPerks.Pieces(db.Perks[0], db, "Requires alpha Two, Alpha or the Plain perk. Alphabet, Gamma.");
+        Assert.Equal([("Requires ", null, false), ("alpha Two", "tech_b", false), (", ", null, false), ("Alpha", "tech_a", false), (" or the ", null, false),
+            ("Plain", "ap_plain", true), (" perk. Alphabet, Gamma.", null, false)], pieces.Select(p => (p.Text, p.Key, p.IsPerk)));
+        Assert.Equal([("Nothing", null, false)], AscensionPerks.Pieces(db.Perks[0], db, "Nothing").Select(p => (p.Text, p.Key, p.IsPerk)));
+    }
+
+    [Fact]
     public void Changed_variables_are_found_and_starting_one_is_not_a_change()
     {
         var db = Build("""
