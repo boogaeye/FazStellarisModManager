@@ -125,21 +125,51 @@ public static class TechValidator
         {
             if (ModifierChecks.Error(m.Key, m.Value, "An effect has no modifier.") is { } message) Add(nameof(CustomTech.Modifiers), message);
         }
+        foreach (var (field, what, kind, keys) in Required(t))
+            foreach (var key in keys ?? [])
+                if (catalog.FindRequirement(kind, key) is null) Add(field, $"The {what} '{key}' isn't in the mod list.");
+        foreach (var v in t.Variables ?? [])
+        {
+            if (v.Name.Length == 0) Add(nameof(CustomTech.Variables), "A change has no variable.");
+            else if (!VariableNames.IsValid(v.Name))
+                Add(nameof(CustomTech.Variables), $"'{v.Name}' isn't a valid variable name: letters, digits and _, not starting with a digit.");
+            if (!double.IsFinite(v.Value)) Add(nameof(CustomTech.Variables), $"The value of {(v.Name.Length == 0 ? "a variable" : v.Name)} isn't a number.");
+        }
         return issues;
     }
 
     static IEnumerable<TechIssue> Warnings(CustomTech t, TechAddonCatalog catalog)
     {
         var modifiers = t.Modifiers ?? [];
-        if (modifiers.Count == 0) yield return Warning(nameof(CustomTech.Modifiers), "The technology has no effects.");
+        var variables = t.Variables ?? [];
+        if (modifiers.Count == 0 && variables.Count == 0) yield return Warning(nameof(CustomTech.Modifiers), "The technology has no effects.");
         foreach (var m in modifiers)
         {
             if (!ModifierChecks.IsValidKey(m.Key)) continue; // an error already
             foreach (var message in ModifierChecks.Warnings(m.Key, m.Value, catalog)) yield return Warning(nameof(CustomTech.Modifiers), message);
         }
+        foreach (var v in variables)
+        {
+            if (!VariableNames.IsValid(v.Name)) continue; // an error already
+            if (catalog.Variables.Count > 0 && catalog.FindVariable(v.Name) is null)
+                yield return Warning(nameof(CustomTech.Variables), $"{v.Name} isn't used in the scripts of the game or the enabled mods.");
+            if (!v.Set && Math.Round(v.Value, 4) == 0) yield return Warning(nameof(CustomTech.Variables), $"{v.Name} +0 changes nothing.");
+        }
+        foreach (var same in variables.Where(v => VariableNames.IsValid(v.Name)).GroupBy(v => v.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            yield return Warning(nameof(CustomTech.Variables), $"{same.Key} is changed {same.Count()} times, one after the other.");
+        if (variables.Count == 0 && !string.IsNullOrWhiteSpace(t.VariablesText))
+            yield return Warning(nameof(CustomTech.VariablesText), "Players only see the text when the technology changes a variable.");
         if (t.Repeatable && t.Tier < RepeatableTier)
             yield return Warning(nameof(CustomTech.Tier), $"The game shows repeatable technologies at tier {RepeatableTier}.");
     }
+
+    static (string Field, string What, RequirementKind Kind, IReadOnlyList<string>? Keys)[] Required(CustomTech t) =>
+    [
+        (nameof(CustomTech.Perks), "ascension perk", RequirementKind.Perk, t.Perks),
+        (nameof(CustomTech.Traditions), "tradition", RequirementKind.Tradition, t.Traditions),
+        (nameof(CustomTech.Civics), "civic", RequirementKind.Civic, t.Civics),
+        (nameof(CustomTech.Origins), "origin", RequirementKind.Origin, t.Origins),
+    ];
 
     static TechIssue Error(string field, string message) => new(TechIssueLevel.Error, field, message);
 

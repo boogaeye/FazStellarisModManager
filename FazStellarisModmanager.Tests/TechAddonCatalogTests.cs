@@ -322,6 +322,92 @@ public class TechAddonCatalogTests
         Assert.Equal(catalog.Icons, withIcons.Icons);
     }
 
+    static MarketFixture Requirements() => new MarketFixture()
+        .Base("common/ascension_perks/00_perks.txt", "@cost = 1\nap_one_vision = { }\nap_shared = { }")
+        .Base("common/traditions/00_supremacy.txt", "tr_supremacy_adopt = { } tr_supremacy_finish = { } tr_supremacy_war_games = { }")
+        .Base("common/tradition_categories/00_supremacy.txt",
+            "tradition_supremacy = { adoption_bonus = \"tr_supremacy_adopt\" finish_bonus = tr_supremacy_finish traditions = { \"tr_supremacy_war_games\" } }")
+        .Base("common/governments/civics/00_civics.txt", "civic_idyll = { icon = \"gfx/interface/icons/governments/civics/idyll.dds\" }")
+        .Base("common/governments/civics/00_origins.txt", "origin_default = { is_origin = yes icon = \"gfx/interface/icons/origins/default.dds\" }")
+        .Mod("Mod A", "common/ascension_perks/zz_moda.txt", "ap_shared = { } ap_moda = { icon = GFX_moda }")
+        .Mod("Mod A", "common/governments/civics/zz_moda.txt", "civic_moda = { } origin_moda = { is_origin = yes } inline_script = { script = civics/more }");
+
+    [Fact]
+    public void Perks_traditions_civics_and_origins_are_listed_with_names_and_the_source_of_the_last_definition()
+    {
+        using var f = Requirements();
+
+        var c = f.TechCatalog(Loc("""
+            l_english:
+             ap_one_vision:0 "One Vision"
+             tr_supremacy_finish:0 "Supremacy Traditions Finished"
+             origin_default:0 "Prosperous Unification"
+            """));
+
+        IEnumerable<(string, string, string)> List(RequirementKind kind) => c.Requirements(kind).Select(r => (r.Key, r.Name, r.SourceName));
+        Assert.Equal([("ap_one_vision", "One Vision", "Base game"), ("ap_shared", "ap_shared", "Mod A"), ("ap_moda", "ap_moda", "Mod A")], List(RequirementKind.Perk));
+        Assert.Equal([("tr_supremacy_adopt", "tr_supremacy_adopt", "Base game"), ("tr_supremacy_finish", "Supremacy Traditions Finished", "Base game"),
+            ("tr_supremacy_war_games", "tr_supremacy_war_games", "Base game")], List(RequirementKind.Tradition));
+        Assert.Equal([("civic_idyll", "civic_idyll", "Base game"), ("civic_moda", "civic_moda", "Mod A")], List(RequirementKind.Civic));
+        Assert.Equal([("origin_default", "Prosperous Unification", "Base game"), ("origin_moda", "origin_moda", "Mod A")], List(RequirementKind.Origin));
+        Assert.Equal("ap_moda", c.FindRequirement(RequirementKind.Perk, "AP_MODA")!.Key);
+        Assert.Null(c.FindRequirement(RequirementKind.Civic, "origin_default"));
+        Assert.Null(c.FindRequirement(RequirementKind.Origin, "civic_idyll"));
+        Assert.Empty(TechAddonCatalog.Empty.Requirements(RequirementKind.Perk));
+        Assert.Empty(f.Warnings);
+    }
+
+    [Fact]
+    public async Task Requirement_icons_load_on_request()
+    {
+        static byte[] Dds(byte color) => DdsBuilder.Bgra32(1, 1, (color, 0, 0, 255));
+        const string icons = "gfx/interface/icons/";
+        using var f = Requirements()
+            .Bytes("Base game", icons + "ascension_perks/ap_one_vision.dds", Dds(1))
+            .Bytes("Base game", icons + "traditions/war_games.dds", Dds(2))
+            .Bytes("Base game", icons + "traditions/supremacy_tree.dds", Dds(3))
+            .Bytes("Base game", icons + "governments/civics/idyll.dds", Dds(4))
+            .Bytes("Base game", icons + "origins/default.dds", Dds(5))
+            .Bytes("Mod A", icons + "governments/civics/civic_moda.dds", Dds(6))
+            .Base("interface/traditions.gfx", """
+                spriteTypes = {
+                	spriteType = { name = "GFX_tr_supremacy_war_games" textureFile = "gfx/interface/icons/traditions/war_games.dds" }
+                	spriteType = { name = "GFX_tradition_category_icon_tradition_supremacy" textureFile = "gfx/interface/icons/traditions/supremacy_tree.dds" }
+                }
+                """);
+        var plain = f.TechCatalog();
+        var c = plain.LoadIcons(f.Sources, new IconCache(Path.Combine(f.TempPath, "cache")), SpriteIndex.Build(f.Sources, f.Warnings));
+        Task<string?> Icon(RequirementKind kind, string key) => c.RequirementIconUriAsync(c.FindRequirement(kind, key)!);
+
+        var uris = new[]
+        {
+            await Icon(RequirementKind.Perk, "ap_one_vision"), await Icon(RequirementKind.Tradition, "tr_supremacy_war_games"),
+            await Icon(RequirementKind.Tradition, "tr_supremacy_finish"), await Icon(RequirementKind.Civic, "civic_idyll"),
+            await Icon(RequirementKind.Origin, "origin_default"), await Icon(RequirementKind.Civic, "civic_moda"),
+        };
+
+        Assert.All(uris, u => Assert.StartsWith("data:image/png;base64,", u));
+        Assert.Equal(uris.Length, uris.Distinct().Count());
+        Assert.Equal(uris[2], await Icon(RequirementKind.Tradition, "tr_supremacy_adopt")); // a tree's first and last entry have the tree's icon
+        Assert.Null(await Icon(RequirementKind.Perk, "ap_shared"));
+        Assert.True(Icon(RequirementKind.Civic, "civic_idyll").IsCompletedSuccessfully);
+        Assert.Null(await plain.RequirementIconUriAsync(plain.FindRequirement(RequirementKind.Civic, "civic_idyll")!));
+    }
+
+    [Fact]
+    public void Variables_are_only_searched_for_on_request_and_kept_with_the_icons()
+    {
+        using var f = new MarketFixture().Base("events/rings.txt", "x = { set_variable = { which = ring_limit value = 1 } }");
+        var plain = f.TechCatalog();
+
+        var c = plain.LoadVariables(f.Sources).LoadIcons(f.Sources, new IconCache(Path.Combine(f.TempPath, "cache")));
+
+        Assert.Empty(plain.Variables);
+        Assert.Equal(new VariableInfo("ring_limit", "Base game", "events/rings.txt"), Assert.Single(c.Variables));
+        Assert.Equal("ring_limit", c.FindVariable("RING_LIMIT")!.Name);
+        Assert.Null(c.FindVariable("ring_mode"));
+    }
+
     [Fact]
     public void Empty_sources_give_an_empty_catalog()
     {

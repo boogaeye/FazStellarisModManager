@@ -20,6 +20,8 @@ public static partial class AddonBuilder
     public const string MarketEventsPath = "events/faz_addons_market.txt";
     public const string MarketOnActionsPath = "common/on_actions/zzzzz_faz_addons.txt";
     public const string TechPath = "common/technology/zzzzz_faz_addons_tech.txt";
+    public const string TechOnActionsPath = "common/on_actions/zzzzz_faz_addons_tech.txt";
+    public const string TechEventsPath = "events/faz_addons_tech.txt";
     public const string TechLocalisationPath = "localisation/english/faz_addons_l_english.yml";
     public const string VassalGroupsPath = "common/agreement_term_values/zzzzz_faz_addons_vassal.txt";
     public const string VassalPresetsPath = "common/agreement_presets/zzzzz_faz_addons_presets.txt";
@@ -54,7 +56,8 @@ public static partial class AddonBuilder
     /// and overrides of resources the catalog doesn't have are ignored. Each winning common/strategic_resources file holding a changed resource
     /// is output under its own path: its original bytes with only those values edited (BOM and line endings kept). Changed market rules and AI
     /// lists go to <see cref="DefinesPath"/>. The custom techs without errors against the tech catalog (see <see cref="TechValidator.Buildable"/>)
-    /// go to <see cref="TechPath"/> and <see cref="TechLocalisationPath"/>, in settings order. The vassal terms without errors against the
+    /// go to <see cref="TechPath"/> and <see cref="TechLocalisationPath"/>, in settings order, and the variables they change to
+    /// <see cref="TechEventsPath"/> and <see cref="TechOnActionsPath"/>, only written when there are any. The vassal terms without errors against the
     /// vassal catalog (see <see cref="VassalValidator.Buildable"/>) are built as described at <see cref="VassalFiles"/>. An empty catalog will
     /// do for an addon that is off. <paramref name="gameVersion"/> (e.g. "Cepheus v4.5.2") sets the descriptor's supported_version.
     /// </summary>
@@ -75,6 +78,12 @@ public static partial class AddonBuilder
         {
             files.Add((TechPath, Encoding.UTF8.GetBytes(string.Join(Lf, buildable.Select(t => TechBlock(t, techs))))));
             files.Add((TechLocalisationPath, [.. Bom, .. Encoding.UTF8.GetBytes(LocalisationHeader + Lf + string.Concat(buildable.Select(TechLocalisation)))]));
+            if (TechEvents(buildable) is { Length: > 0 } events)
+            {
+                files.Add((TechEventsPath, Encoding.UTF8.GetBytes(events)));
+                files.Add((TechOnActionsPath, Encoding.UTF8.GetBytes(
+                    "on_tech_increased = {" + Lf + Tab + "events = {" + Lf + Tab + Tab + "faz_addons_tech.1" + Lf + Tab + "}" + Lf + "}" + Lf)));
+            }
         }
         if (settings.Enabled && settings.VassalTerms is { Enabled: true } vassal
             && VassalValidator.Buildable(vassal, catalogs.Vassal, catalogs.Techs) is { IsEmpty: false } build)
@@ -216,13 +225,41 @@ public static partial class AddonBuilder
 
     /// <summary>
     /// What Faz Addons writes for one custom tech, whether it has errors or not (the build leaves those out): its block of
-    /// <see cref="TechPath"/>, and its localisation (<see cref="TechLocalisationPath"/>'s text for that tech alone, without the BOM).
+    /// <see cref="TechPath"/>, its localisation (<see cref="TechLocalisationPath"/>'s text for that tech alone, without the BOM), and
+    /// <see cref="TechEventsPath"/>'s text for that tech alone (empty when it changes no variables).
     /// </summary>
-    public static (string Technology, string Localisation) TechText(CustomTech tech, TechAddonCatalog catalog) =>
-        (TechBlock(tech, catalog), LocalisationHeader + Lf + TechLocalisation(tech));
+    public static (string Technology, string Localisation, string Variables) TechText(CustomTech tech, TechAddonCatalog catalog) =>
+        (TechBlock(tech, catalog), LocalisationHeader + Lf + TechLocalisation(tech), TechEvents([tech]));
+
+    // Technologies have no effect of their own when researched, but the game runs the events of on_tech_increased for the empire each time
+    // one of its techs goes up a level. One hidden event changes the variables of whichever tech it was; empty when no tech changes any.
+    static string TechEvents(IReadOnlyList<CustomTech> techs)
+    {
+        string T(int n) => string.Concat(Enumerable.Repeat(Tab, n));
+        string Change(TechVariable v) => v.Set
+            ? T(3) + "set_variable = { which = " + v.Name + " value = " + Number(v.Value) + " }" + Lf
+            : T(3) + "if = {" + Lf
+              + T(4) + "limit = { NOT = { is_variable_set = " + v.Name + " } }" + Lf
+              + T(4) + "set_variable = { which = " + v.Name + " value = 0 }" + Lf
+              + T(3) + "}" + Lf
+              + T(3) + "change_variable = { which = " + v.Name + " value = " + Number(v.Value) + " }" + Lf;
+
+        var blocks = techs.Where(t => t.Variables is { Count: > 0 })
+            .Select(t => T(2) + "if = {" + Lf + T(3) + "limit = { last_increased_tech = " + t.Key + " }" + Lf + string.Concat(t.Variables!.Select(Change)) + T(2) + "}" + Lf)
+            .ToList();
+        if (blocks.Count == 0) return "";
+        return "# Generated by Faz Stellaris Mod Manager. Changes the variables of its custom technologies when an empire researches them." + Lf
+            + "namespace = faz_addons_tech" + Lf + Lf
+            + "country_event = {" + Lf
+            + T(1) + "id = faz_addons_tech.1" + Lf
+            + T(1) + "hide_window = yes" + Lf
+            + T(1) + "is_triggered_only = yes" + Lf + Lf
+            + T(1) + "immediate = {" + Lf + string.Concat(blocks) + T(1) + "}" + Lf
+            + "}" + Lf;
+    }
 
     // One tech's block: the base game's repeatable layout, with the repeatable-only lines, the rare flag, the ethics (each regular ethic with
-    // its fanatic and absolute variants when the game has them) and the prerequisites only when they apply. Empty groups of lines are left out with their
+    // its fanatic and absolute variants when the game has them), the other requirements and the prerequisites only when they apply. Empty groups of lines are left out with their
     // blank line.
     static string TechBlock(CustomTech tech, TechAddonCatalog catalog)
     {
@@ -235,11 +272,13 @@ public static partial class AddonBuilder
         basics.Add("weight = " + Int(tech.Weight));
 
         var conditions = new List<string>();
-        if (tech.Ethics is { Count: > 0 } ethics)
-        {
-            var keys = ethics.SelectMany(e => EthicKeys(e, catalog));
-            conditions.Add("potential = {" + Lf + T(2) + "OR = {" + Lf + string.Concat(keys.Select(k => T(3) + "has_ethic = " + k + Lf)) + T(2) + "}" + Lf + T(1) + "}");
-        }
+        string All(string trigger, IEnumerable<string>? keys) => string.Concat((keys ?? []).Select(k => T(2) + trigger + " = " + k + Lf));
+        string Any(string trigger, IEnumerable<string>? keys) =>
+            string.Concat((keys ?? []).Select(k => T(3) + trigger + " = " + k + Lf)) is { Length: > 0 } lines ? T(2) + "OR = {" + Lf + lines + T(2) + "}" + Lf : "";
+        var potential = Any("has_ethic", tech.Ethics?.SelectMany(e => EthicKeys(e, catalog)))
+            + All("has_ascension_perk", tech.Perks) + All("has_tradition", tech.Traditions)
+            + Any("has_valid_civic", tech.Civics) + Any("has_origin", tech.Origins);
+        if (potential.Length > 0) conditions.Add("potential = {" + Lf + potential + T(1) + "}");
         if (tech.Prerequisites is { Count: > 0 } prerequisites)
             conditions.Add("prerequisites = {" + string.Concat(prerequisites.Select(p => " " + Quote + p + Quote)) + " }");
 
@@ -251,6 +290,7 @@ public static partial class AddonBuilder
         var effects = new List<string>();
         if (tech.Modifiers is { Count: > 0 } modifiers)
             effects.Add("modifier = {" + Lf + string.Concat(modifiers.Select(m => T(2) + m.Key + " = " + Number(m.Value) + Lf)) + T(1) + "}");
+        if (HasVariablesText(tech)) effects.Add("prereqfor_desc = { custom = { title = " + Quote + tech.Key + "_variables" + Quote + " } }");
 
         var groups = new[] { basics, conditions, weights, effects }.Where(g => g.Count > 0)
             .Select(g => string.Concat(g.Select(line => Tab + line + Lf)));
@@ -259,7 +299,11 @@ public static partial class AddonBuilder
 
     static string TechLocalisation(CustomTech tech) =>
         " " + tech.Key + ":0 " + Quote + LocText(tech.Name) + Quote + Lf
-        + " " + tech.Key + "_desc:0 " + Quote + LocText(tech.Description) + Quote + Lf;
+        + " " + tech.Key + "_desc:0 " + Quote + LocText(tech.Description) + Quote + Lf
+        + (HasVariablesText(tech) ? " " + tech.Key + "_variables:0 " + Quote + LocText(tech.VariablesText.Trim()) + Quote + Lf : "");
+
+    // Shown in the tech's tooltip like something it unlocks; only next to variables, which the game shows nothing of itself.
+    static bool HasVariablesText(CustomTech tech) => tech.Variables is { Count: > 0 } && !string.IsNullOrWhiteSpace(tech.VariablesText);
 
     // A localisation value is one line between quotes: line breaks become spaces (CRLF as one) and double quotes single ones.
     static string LocText(string text) =>

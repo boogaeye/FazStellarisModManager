@@ -7,8 +7,11 @@ namespace FazStellarisModmanager.Core.Session;
 
 public static class SessionProtocol
 {
-    /// <summary>Bump when messages change incompatibly; hosts reject clients with a different version.</summary>
-    public const int Version = 9;
+    /// <summary>
+    /// Bump when messages change incompatibly; hosts reject clients with a different version. 10: custom technologies change variables and
+    /// require perks, traditions, civics and origins, which an older version would drop from the host's addons and build other files.
+    /// </summary>
+    public const int Version = 10;
     public const int DefaultPort = 27015;
 
     public static string AppVersion => typeof(SessionProtocol).Assembly.GetName().Version?.ToString() ?? "0";

@@ -154,8 +154,11 @@ public sealed record TechnologiesSettings(bool Enabled = true, IReadOnlyList<Cus
 /// <summary>
 /// One custom technology; the defaults are the base game's repeatables'. <see cref="Ethics"/> are regular ethic keys (e.g.
 /// ethic_authoritarian, whose fanatic and absolute variants count too) or ethic_gestalt_consciousness, any of which allows it; <see cref="Prerequisites"/>
-/// are tech keys; <see cref="Modifiers"/> apply per level on repeatables, and <see cref="CostPerLevel"/> only counts for them. Compares by
-/// value, including the lists (in order; an empty list equals null). <see cref="TechValidator"/> says whether it can be built.
+/// are tech keys; <see cref="Modifiers"/> apply per level on repeatables, and <see cref="CostPerLevel"/> only counts for them. All of the
+/// <see cref="Perks"/> and <see cref="Traditions"/> are needed, and any one of the <see cref="Civics"/> and of the <see cref="Origins"/>.
+/// <see cref="Variables"/> of the empire change each time it is researched (at every level), and players read <see cref="VariablesText"/>
+/// about it. Compares by value, including the lists (in order; an empty list equals null). <see cref="TechValidator"/> says whether it can
+/// be built.
 /// </summary>
 public sealed record CustomTech(
     string Key, string Name, string Description, string Icon,
@@ -164,13 +167,21 @@ public sealed record CustomTech(
     int Cost = 50000, int CostPerLevel = 5000, int Weight = 15,
     IReadOnlyList<string>? Ethics = null,
     IReadOnlyList<string>? Prerequisites = null,
-    IReadOnlyList<TechModifier>? Modifiers = null)
+    IReadOnlyList<TechModifier>? Modifiers = null,
+    IReadOnlyList<string>? Perks = null,
+    IReadOnlyList<string>? Traditions = null,
+    IReadOnlyList<string>? Civics = null,
+    IReadOnlyList<string>? Origins = null,
+    IReadOnlyList<TechVariable>? Variables = null,
+    string VariablesText = "")
 {
     public bool Equals(CustomTech? other) =>
         other is not null && Key == other.Key && Name == other.Name && Description == other.Description && Icon == other.Icon
         && Area == other.Area && Category == other.Category && Tier == other.Tier && Repeatable == other.Repeatable && Rare == other.Rare
         && Cost == other.Cost && CostPerLevel == other.CostPerLevel && Weight == other.Weight
-        && Items.Same(Ethics, other.Ethics) && Items.Same(Prerequisites, other.Prerequisites) && Items.Same(Modifiers, other.Modifiers);
+        && Items.Same(Ethics, other.Ethics) && Items.Same(Prerequisites, other.Prerequisites) && Items.Same(Modifiers, other.Modifiers)
+        && Items.Same(Perks, other.Perks) && Items.Same(Traditions, other.Traditions) && Items.Same(Civics, other.Civics)
+        && Items.Same(Origins, other.Origins) && Items.Same(Variables, other.Variables) && VariablesText == other.VariablesText;
 
     public override int GetHashCode()
     {
@@ -190,9 +201,21 @@ public sealed record CustomTech(
         hash.Add(Ethics?.Count ?? 0);
         hash.Add(Prerequisites?.Count ?? 0);
         hash.Add(Modifiers?.Count ?? 0);
+        hash.Add(Perks?.Count ?? 0);
+        hash.Add(Traditions?.Count ?? 0);
+        hash.Add(Civics?.Count ?? 0);
+        hash.Add(Origins?.Count ?? 0);
+        hash.Add(Variables?.Count ?? 0);
+        hash.Add(VariablesText);
         return hash.ToHashCode();
     }
 }
+
+/// <summary>
+/// An event variable of the empire (as events and mods use them) that researching a custom tech changes: <see cref="Value"/> is added to it,
+/// or with <see cref="Set"/> becomes its value.
+/// </summary>
+public sealed record TechVariable(string Name, double Value, bool Set = false);
 
 /// <summary>One effect of a custom tech: modifier key and value (per level on repeatables).</summary>
 public sealed record TechModifier(string Key, double Value);

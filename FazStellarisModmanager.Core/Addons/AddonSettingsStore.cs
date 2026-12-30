@@ -82,6 +82,12 @@ public static class AddonSettingsStore
         Ethics = Kept(t.Ethics?.Where(e => (string?)e is not null)),
         Prerequisites = Kept(t.Prerequisites?.Where(p => (string?)p is not null)),
         Modifiers = Kept(t.Modifiers?.Where(m => (TechModifier?)m is not null).Select(m => m with { Key = m.Key ?? "" })),
+        Perks = Kept(t.Perks?.Where(p => (string?)p is not null)),
+        Traditions = Kept(t.Traditions?.Where(p => (string?)p is not null)),
+        Civics = Kept(t.Civics?.Where(c => (string?)c is not null)),
+        Origins = Kept(t.Origins?.Where(o => (string?)o is not null)),
+        Variables = Kept(t.Variables?.Where(v => (TechVariable?)v is not null).Select(v => v with { Name = v.Name ?? "" })),
+        VariablesText = t.VariablesText ?? "",
     };
 
     static SubjectType Clean(SubjectType t)

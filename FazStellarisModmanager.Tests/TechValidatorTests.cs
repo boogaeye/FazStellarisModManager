@@ -34,6 +34,10 @@ public class TechValidatorTests
                 ethic_authoritarian = { fanatic_variant = ethic_fanatic_authoritarian }
                 ethic_gestalt_consciousness = { }
                 """)
+            .Base("common/ascension_perks/00_perks.txt", "ap_a = { }")
+            .Base("common/traditions/00_traditions.txt", "tr_a = { }")
+            .Base("common/governments/civics/00_civics.txt", "civic_a = { } origin_a = { is_origin = yes }")
+            .Base("events/rings.txt", "country_event = { immediate = { set_variable = { which = ring_limit value = 1 } } }")
             .Bytes("Base game", "gfx/interface/icons/technologies/tech_icon.dds", dds)
             .Bytes("Base game", "gfx/interface/icons/technologies/tech_galactic_administration.dds", dds);
         var names = new Localisation();
@@ -43,7 +47,8 @@ public class TechValidatorTests
              mod_divided_patrongage_max_subjects:0 "Subjects Exempt from Divided Patronage"
              mod_pop_happiness:0 "Happiness"
             """));
-        return f.TechCatalog(loc ? names : null, log ? MarketFixture.LfText(Log) : null);
+        var catalog = f.TechCatalog(loc ? names : null, log ? MarketFixture.LfText(Log) : null);
+        return loc ? catalog.LoadVariables(f.Sources) : catalog; // Apply doesn't look for variables
     }
 
     static CustomTech Valid(string key = "tech_faz_patronage") => new(key, "Patronage", "More subjects.", "tech_icon",
@@ -75,6 +80,76 @@ public class TechValidatorTests
         Assert.Empty(Issues(Valid(), NoLog));
         Assert.Equal([Valid()], TechValidator.Buildable([Valid()], Files));
     }
+
+    public static TheoryData<string, CustomTech> UnknownRequirements => new()
+    {
+        { "Perks", Valid() with { Perks = ["ap_a", "ap_gone"] } },
+        { "Traditions", Valid() with { Traditions = ["tr_gone"] } },
+        { "Civics", Valid() with { Civics = ["civic_a", "origin_a"] } }, // an origin is no civic
+        { "Origins", Valid() with { Origins = ["civic_a"] } },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnknownRequirements))]
+    public void A_required_perk_tradition_civic_or_origin_that_is_not_in_the_mod_list_is_an_error(string field, CustomTech tech) =>
+        AssertError(tech, field, "isn't in the mod list");
+
+    [Fact]
+    public void Known_requirements_and_variables_are_fine() =>
+        Assert.Empty(Issues(Valid() with
+        {
+            Perks = ["ap_a"], Traditions = ["TR_A"], Civics = ["civic_a"], Origins = ["origin_a"], Variables = [new TechVariable("ring_limit", 1)],
+        }));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ring limit")]
+    [InlineData("1ring")]
+    [InlineData("ring.limit")]
+    [InlineData("ring}")]
+    [InlineData("ring_limit\n")]
+    public void A_variable_name_with_other_characters_is_an_error(string name) =>
+        AssertError(Valid() with { Variables = [new TechVariable(name, 1)] }, "Variables", name.Length == 0 ? "no variable" : "isn't a valid variable name");
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void A_variable_value_that_is_no_number_is_an_error(double value) =>
+        AssertError(Valid() with { Variables = [new TechVariable("ring_limit", value)] }, "Variables", "isn't a number");
+
+    [Fact]
+    public void A_variable_no_script_uses_is_a_warning_when_the_scripts_were_searched()
+    {
+        var tech = Valid() with { Variables = [new TechVariable("made_up", 1)] };
+
+        Assert.Equal(("Variables", "made_up isn't used in the scripts of the game or the enabled mods."), (Warning(tech).Field, Warning(tech).Message));
+        Assert.DoesNotContain(Issues(tech, Files), i => i.Field == "Variables");
+        Assert.Equal([tech], TechValidator.Buildable([tech], Game));
+    }
+
+    [Fact]
+    public void A_variable_changed_twice_is_a_warning()
+    {
+        var warning = Warning(Valid() with { Variables = [new TechVariable("ring_limit", 1), new TechVariable("RING_LIMIT", 5, Set: true), new TechVariable("ring_limit", 2)] });
+
+        Assert.Equal("Variables", warning.Field);
+        Assert.Contains("ring_limit is changed 3 times", warning.Message);
+    }
+
+    [Fact]
+    public void Adding_0_to_a_variable_is_a_warning_and_setting_it_to_0_is_not()
+    {
+        Assert.Contains("ring_limit +0 changes nothing", Warning(Valid() with { Variables = [new TechVariable("ring_limit", 0.00001)] }).Message);
+        Assert.Empty(Issues(Valid() with { Variables = [new TechVariable("ring_limit", 0, Set: true)] }));
+    }
+
+    [Fact]
+    public void A_text_for_players_without_variables_is_a_warning() =>
+        Assert.Equal("VariablesText", Warning(Valid() with { VariablesText = "More rings." }).Field);
+
+    [Fact]
+    public void A_tech_that_only_changes_variables_has_effects() =>
+        Assert.Empty(Issues(Valid() with { Modifiers = null, Variables = [new TechVariable("ring_limit", 1)] }));
 
     [Fact]
     public void An_empty_key_is_an_error() => AssertError(Valid(""), "Key", "empty");
