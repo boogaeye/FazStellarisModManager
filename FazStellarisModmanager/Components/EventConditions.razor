@@ -3,7 +3,7 @@
 <div>
     <h4>Conditions</h4>
     <div class="muted small">Event trigger</div>
-    <CondBlock Evaluator="Graph.Conditions" Block="Event.Trigger" Facts="Facts" EmptyText="No trigger: always allowed." />
+    <CondBlock Evaluator="Graph.Conditions" Block="Event.Trigger" Facts="Facts" AboutEmpire="Event.IsAboutEmpire" EmptyText="No trigger: always allowed." />
     @if (Event.MeanTimeToHappen is not null)
     {
         <div class="muted small">Mean time to happen</div>
@@ -12,9 +12,9 @@
     @if (Option is { } option)
     {
         <div class="muted small evt-gap">Option @(option.Index + 1): trigger</div>
-        <CondBlock Evaluator="Graph.Conditions" Block="option.Trigger" Facts="Facts" EmptyText="None." />
+        <CondBlock Evaluator="Graph.Conditions" Block="option.Trigger" Facts="Facts" AboutEmpire="Event.IsAboutEmpire" EmptyText="None." />
         <div class="muted small evt-gap">Option @(option.Index + 1): allow</div>
-        <CondBlock Evaluator="Graph.Conditions" Block="option.Allow" Facts="Facts" EmptyText="None." />
+        <CondBlock Evaluator="Graph.Conditions" Block="option.Allow" Facts="Facts" AboutEmpire="Event.IsAboutEmpire" EmptyText="None." />
     }
     @if (Facts is null) { <p class="muted small">Live game data needed.</p> }
 </div>

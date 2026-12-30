@@ -12,12 +12,12 @@ public sealed class EventGraph
     readonly IReadOnlyDictionary<string, IReadOnlyList<EventCall>> _callers;
 
     public EventGraph(IReadOnlyDictionary<string, EventInfo> events, IReadOnlyList<EventCall> calls,
-        IReadOnlyDictionary<string, PdxBlock> scriptedTriggers, IReadOnlyList<string> warnings)
+        IReadOnlyDictionary<string, PdxBlock> scriptedTriggers, IReadOnlyList<string> warnings, ConditionEvaluator? conditions = null)
     {
         Events = events;
         Calls = calls;
         Warnings = warnings;
-        Conditions = new ConditionEvaluator(n => scriptedTriggers.TryGetValue(n, out var body) ? body : null);
+        Conditions = conditions ?? new ConditionEvaluator(n => scriptedTriggers.TryGetValue(n, out var body) ? body : null);
         _callers = calls.GroupBy(c => c.TargetId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<EventCall>)g
                 .OrderBy(c => c.CallerKind)
@@ -39,6 +39,11 @@ public sealed class EventGraph
 
     /// <summary>Evaluates trigger blocks (event triggers, option triggers, call conditions, weight modifiers) with the mod list's scripted triggers.</summary>
     public ConditionEvaluator Conditions { get; }
+
+    /// <summary>
+    /// Whether the call's conditions are asked of the empire: true in a country event. An on_action or object may be about anything.
+    /// </summary>
+    public bool IsAboutEmpire(EventCall call) => call.CallerKind == CallerKind.Event && Event(call.CallerId)?.IsAboutEmpire == true;
 
     /// <summary>Event namespaces (the id up to its last dot), sorted.</summary>
     public IReadOnlyList<string> Namespaces { get; }

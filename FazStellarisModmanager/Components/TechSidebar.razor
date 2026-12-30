@@ -309,8 +309,7 @@
         (_evaluatedFacts, _evaluatedTech, _evaluatedDatabase) = (Facts, Tech.Key, Database);
         _factsVersion++;
         _condition = Facts is not null && Details.PotentialScript is { } script
-            ? new ConditionEvaluator(n => Database.ScriptedTriggers.TryGetValue(n, out var body) ? body : null)
-                .Evaluate(ParadoxScriptParser.Parse(script), Facts)
+            ? Database.Conditions.Evaluate(ParadoxScriptParser.Parse(script), Facts)
             : null;
     }
 

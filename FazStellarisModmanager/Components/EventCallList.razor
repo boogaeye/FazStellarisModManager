@@ -39,8 +39,8 @@
         @if (c.Weight is { } pick)
         {
             <details class="evt-cond">
-                <summary>weighted pick@(EventText.PickSummary(pick, Graph, Facts))</summary>
-                <WeightView Pick="pick" Evaluator="Graph.Conditions" Facts="Facts" />
+                <summary>weighted pick@(EventText.PickSummary(c, pick, Graph, Facts))</summary>
+                <WeightView Pick="pick" Evaluator="Graph.Conditions" Facts="Facts" AboutEmpire="Graph.IsAboutEmpire(c)" />
             </details>
         }
         @if (c.Conditions.Any(x => x.Trigger is not null) || c.Conditions.Any(x => x.Trigger is null && c.Weight is null))
@@ -49,7 +49,7 @@
                 <summary>@EventText.Shorten(c.Condition)</summary>
                 @if (c.ConditionBlock is not null)
                 {
-                    <CondBlock Evaluator="Graph.Conditions" Block="c.ConditionBlock" Facts="Facts" />
+                    <CondBlock Evaluator="Graph.Conditions" Block="c.ConditionBlock" Facts="Facts" AboutEmpire="Graph.IsAboutEmpire(c)" />
                 }
                 @foreach (var note in c.Conditions.Where(x => x.Trigger is null))
                 {

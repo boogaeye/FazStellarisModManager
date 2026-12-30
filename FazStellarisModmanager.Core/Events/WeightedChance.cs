@@ -35,9 +35,12 @@ public static class WeightedChance
         return weights.Select(w => total > 0 ? w / total : 0).ToList();
     }
 
-    /// <summary>Each branch's modifiers evaluated against the empire (one node per modifier), for marking.</summary>
-    public static IReadOnlyList<IReadOnlyList<ConditionNode>> Evaluate(WeightedPick pick, ConditionEvaluator evaluator, EmpireFacts facts) =>
-        pick.Branches.Select(b => (IReadOnlyList<ConditionNode>)b.Modifiers.Select(m => evaluator.Evaluate(m.Trigger, facts)).ToList()).ToList();
+    /// <summary>
+    /// Each branch's modifiers evaluated against the empire (one node per modifier), for marking. <paramref name="aboutEmpire"/> as for
+    /// <see cref="ConditionEvaluator.Evaluate"/>.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<ConditionNode>> Evaluate(WeightedPick pick, ConditionEvaluator evaluator, EmpireFacts facts, bool aboutEmpire = true) =>
+        pick.Branches.Select(b => (IReadOnlyList<ConditionNode>)b.Modifiers.Select(m => evaluator.Evaluate(m.Trigger, facts, aboutEmpire)).ToList()).ToList();
 
     /// <summary>The chances from modifiers already evaluated by <see cref="Evaluate"/>.</summary>
     public static IReadOnlyList<double>? Chances(WeightedPick pick, IReadOnlyList<IReadOnlyList<ConditionNode>> evaluated) =>
@@ -45,6 +48,6 @@ public static class WeightedChance
             b.Modifiers.Select((m, j) => new ModifierResult(m.Factor, m.Add, evaluated[i][j].Result)).ToList())).ToList());
 
     /// <summary>The chances of a pick for an empire; null unless every modifier of every branch is decided.</summary>
-    public static IReadOnlyList<double>? Chances(WeightedPick pick, ConditionEvaluator evaluator, EmpireFacts facts) =>
-        Chances(pick, Evaluate(pick, evaluator, facts));
+    public static IReadOnlyList<double>? Chances(WeightedPick pick, ConditionEvaluator evaluator, EmpireFacts facts, bool aboutEmpire = true) =>
+        Chances(pick, Evaluate(pick, evaluator, facts, aboutEmpire));
 }
