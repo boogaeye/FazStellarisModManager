@@ -239,7 +239,8 @@ public sealed class TechAddonCatalog
 
         var requirements = new List<RequirementInfo>();
         foreach (var d in Definitions("common/" + AscensionPerks.Folder).Values)
-            requirements.Add(new RequirementInfo(RequirementKind.Perk, d.Key, Name(AscensionPerks.Folder, d.Key), d.Source, d.Block.GetString("icon")));
+            requirements.Add(new RequirementInfo(RequirementKind.Perk, d.Key, Name(AscensionPerks.Folder, d.Key), d.Source, d.Block.GetString("icon"),
+                AscensionPerks.IsHidden(d.Block)));
 
         // Adopting and finishing a tree are entries without an icon of their own.
         var treeOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

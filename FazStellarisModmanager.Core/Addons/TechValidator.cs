@@ -148,6 +148,9 @@ public static class TechValidator
             if (!ModifierChecks.IsValidKey(m.Key)) continue; // an error already
             foreach (var message in ModifierChecks.Warnings(m.Key, m.Value, catalog)) yield return Warning(nameof(CustomTech.Modifiers), message);
         }
+        foreach (var perk in (t.Perks ?? []).Select(p => catalog.FindRequirement(RequirementKind.Perk, p)).Where(p => p is { NeverOffered: true }))
+            yield return Warning(nameof(CustomTech.Perks),
+                $"The game never offers the ascension perk {perk!.Key}, so only an empire that has it from an old save can research this.");
         foreach (var v in variables)
         {
             if (!VariableNames.IsValid(v.Name)) continue; // an error already

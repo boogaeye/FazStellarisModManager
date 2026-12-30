@@ -1,0 +1,167 @@
+@implements IDisposable
+
+@* One kind of requirement in the Technologies editor (ascension perks, traditions, civics or origins): what the tech needs as chips, and a
+   search of the current game's to add more. Enter adds the first match, Escape closes the search. *@
+<div class="muted small reqcap">@TechnologiesView.RequirementCaption(Kind)</div>
+<div class="eth">
+    @foreach (var k in TechnologiesView.Required(Tech, Kind))
+    {
+        var key = k;
+        var info = Catalog.FindRequirement(Kind, key);
+        <span class="ec on @(info is null ? "bad" : "")" title="@(info is null ? $"No {Noun} has the key {key}" : $"{info.Key} · {info.SourceName}")">
+            @if (info is not null)
+            {
+                @Img(info)
+            }
+            @(info?.Name ?? key)
+            @if (!ReadOnly)
+            {
+                <button class="x" title="Remove this requirement" @onclick="() => OnRemove.InvokeAsync(key)">✕</button>
+            }
+        </span>
+    }
+    @if (ReadOnly && TechnologiesView.Required(Tech, Kind).Count == 0)
+    {
+        <span class="muted small">None</span>
+    }
+    @if (!ReadOnly && !Open)
+    {
+        <button class="ec add" @onclick="() => OnOpen.InvokeAsync()">＋ Add @Noun</button>
+    }
+</div>
+@if (!ReadOnly && Open)
+{
+    var found = TechnologiesView.SearchRequirements(Catalog, Tech, Kind, search);
+    <div class="picker">
+        <div class="prow">
+            <input class="in" @ref="input" placeholder="@($"Search {Noun}s by name, key or mod…")" aria-label="@($"Search {Noun}s")"
+                   @bind="search" @bind:event="oninput" @onkeydown="Key" />
+            <button class="x" title="Close" @onclick="Close">✕</button>
+        </div>
+        <div class="drop">
+            @if (search.Trim().Length == 0)
+            {
+                <div class="dnote">Type to search the @TechnologiesView.Thousands(Catalog.Requirements(Kind).Count()) @(Noun)s of the game and your mods</div>
+            }
+            else
+            {
+                @foreach (var r in found.Items)
+                {
+                    var key = r.Key;
+                    <button class="ditem" @onclick="() => OnAdd.InvokeAsync(key)">
+                        <span class="dn">@Img(r)@r.Name</span>
+                        <span class="k">@($"{key} · {r.SourceName}")</span>
+                    </button>
+                }
+                @if (found.Total == 0)
+                {
+                    <div class="dnote">No @Noun matches.</div>
+                }
+                else if (found.More > 0)
+                {
+                    <div class="dnote">… @TechnologiesView.Thousands(found.More) more: type more to narrow it down</div>
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public RequirementKind Kind { get; set; }
+
+    [Parameter, EditorRequired] public CustomTech Tech { get; set; } = new("", "", "", "");
+
+    [Parameter, EditorRequired] public TechAddonCatalog Catalog { get; set; } = TechAddonCatalog.Empty;
+
+    [Parameter] public bool ReadOnly { get; set; }
+
+    /// <summary>The search is shown (the editor has one open at a time).</summary>
+    [Parameter] public bool Open { get; set; }
+
+    [Parameter] public EventCallback OnOpen { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>The key picked in the search.</summary>
+    [Parameter] public EventCallback<string> OnAdd { get; set; }
+
+    [Parameter] public EventCallback<string> OnRemove { get; set; }
+
+    string search = "";
+    ElementReference input;
+    bool wasOpen, focus, disposed, renderQueued;
+
+    // Icons of the catalog they were loaded from (null while loading or missing); each loads once, off the UI thread.
+    readonly Dictionary<string, string?> icons = new(StringComparer.OrdinalIgnoreCase);
+    TechAddonCatalog? iconsOf;
+
+    string Noun => TechnologiesView.RequirementNoun(Kind);
+
+    protected override void OnParametersSet()
+    {
+        if (Open && !wasOpen)
+        {
+            search = "";
+            focus = true;
+        }
+        wasOpen = Open;
+        if (ReferenceEquals(iconsOf, Catalog)) return;
+        icons.Clear();
+        iconsOf = Catalog;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focus) return;
+        focus = false;
+        try { await input.FocusAsync(); }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException or TaskCanceledException) { }
+    }
+
+    Task Close() => OnClose.InvokeAsync();
+
+    Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") return Close();
+        if (e.Key != "Enter") return Task.CompletedTask;
+        return TechnologiesView.SearchRequirements(Catalog, Tech, Kind, search, max: 1).Items is [var first] ? OnAdd.InvokeAsync(first.Key) : Task.CompletedTask;
+    }
+
+    RenderFragment Img(RequirementInfo info)
+    {
+        var uri = IconUri(info);
+        if (uri is not null) return @<img class="pi" src="@uri" alt="" />;
+        return @<span class="pi ph"></span>;
+    }
+
+    string? IconUri(RequirementInfo info)
+    {
+        if (icons.TryGetValue(info.Key, out var known)) return known;
+        var load = Catalog.RequirementIconUriAsync(info);
+        if (load.IsCompletedSuccessfully) return icons[info.Key] = load.Result;
+        icons[info.Key] = null;
+        _ = IconLoadedAsync(Catalog, info.Key, load);
+        return null;
+    }
+
+    // Icons arrive one by one: one render shows the ones that arrived meanwhile.
+    async Task IconLoadedAsync(TechAddonCatalog catalog, string key, Task<string?> load)
+    {
+        string? uri;
+        try { uri = await load; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return; }
+        if (uri is null || disposed) return;
+        await InvokeAsync(async () =>
+        {
+            if (disposed || !ReferenceEquals(iconsOf, catalog)) return;
+            icons[key] = uri;
+            if (renderQueued) return;
+            renderQueued = true;
+            await Task.Delay(50);
+            renderQueued = false;
+            if (!disposed) StateHasChanged();
+        });
+    }
+
+    public void Dispose() => disposed = true;
+}

@@ -34,7 +34,7 @@ public class TechValidatorTests
                 ethic_authoritarian = { fanatic_variant = ethic_fanatic_authoritarian }
                 ethic_gestalt_consciousness = { }
                 """)
-            .Base("common/ascension_perks/00_perks.txt", "ap_a = { }")
+            .Base("common/ascension_perks/00_perks.txt", "ap_a = { } ap_old = { potential = { always = no } }")
             .Base("common/traditions/00_traditions.txt", "tr_a = { }")
             .Base("common/governments/civics/00_civics.txt", "civic_a = { } origin_a = { is_origin = yes }")
             .Base("events/rings.txt", "country_event = { immediate = { set_variable = { which = ring_limit value = 1 } } }")
@@ -100,6 +100,15 @@ public class TechValidatorTests
         {
             Perks = ["ap_a"], Traditions = ["TR_A"], Civics = ["civic_a"], Origins = ["origin_a"], Variables = [new TechVariable("ring_limit", 1)],
         }));
+
+    [Fact]
+    public void A_required_perk_the_game_never_offers_is_a_warning()
+    {
+        var warning = Warning(Valid() with { Perks = ["ap_old"] });
+
+        Assert.Equal(("Perks", "The game never offers the ascension perk ap_old, so only an empire that has it from an old save can research this."),
+            (warning.Field, warning.Message));
+    }
 
     [Theory]
     [InlineData("")]

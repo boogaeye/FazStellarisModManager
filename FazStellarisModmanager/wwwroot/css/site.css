@@ -791,6 +791,8 @@ button.evt-tog:hover:not(:disabled) { color: var(--accent); }
 .addons-page .reqcap { margin: 8px 0 4px; }
 .addons-page .mrow { display: grid; grid-template-columns: minmax(0, 1fr) 90px 26px; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: #141a22; margin-bottom: 6px; }
 .addons-page .mrow.edit { border-color: #2f5a88; margin-bottom: 0; }
+.addons-page .mrow.var { grid-template-columns: minmax(0, 1fr) 84px 90px 26px; }
+.addons-page .mrow.edit .r { white-space: nowrap; }
 .addons-page .mrow .in { width: 100%; min-width: 0; }
 .addons-page .mrow .num2 { text-align: right; }
 .addons-page .mrow .r { text-align: right; }

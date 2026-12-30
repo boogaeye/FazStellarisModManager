@@ -19,22 +19,34 @@ public sealed record EffectText(string Value, string Name)
     public override string ToString() => Value + " " + Name;
 }
 
-/// <summary>What a tech requires, by name: the ethics (any of them) and the prerequisite techs.</summary>
-public sealed record TechRequirements(IReadOnlyList<string> Ethics, IReadOnlyList<string> Techs)
+/// <summary>One thing a tech requires: any of the <see cref="Names"/>. <see cref="Noun"/> says what they are ("ethic"; empty when that is plain).</summary>
+public sealed record RequirementPart(IReadOnlyList<string> Names, string Noun)
 {
-    public bool IsEmpty => Ethics.Count == 0 && Techs.Count == 0;
+    public override string ToString() => string.Join(" or ", Names) + (Noun.Length > 0 ? " " + Noun : "");
+}
+
+/// <summary>What a tech requires, by name: any of the ethics, civics and origins, and all of the prerequisite techs, perks and traditions.</summary>
+public sealed record TechRequirements(IReadOnlyList<string> Ethics, IReadOnlyList<string> Techs, IReadOnlyList<string> Perks,
+    IReadOnlyList<string> Traditions, IReadOnlyList<string> Civics, IReadOnlyList<string> Origins)
+{
+    public bool IsEmpty => Parts.Count == 0;
+
+    /// <summary>All of these are needed.</summary>
+    public IReadOnlyList<RequirementPart> Parts { get; } =
+    [
+        .. Any(Ethics, "ethic"),
+        .. Techs.Select(t => new RequirementPart([t], "")),
+        .. Perks.Select(p => new RequirementPart([p], "perk")),
+        // "Supremacy Traditions Finished" says it already.
+        .. Traditions.Select(t => new RequirementPart([t], t.Contains("tradition", StringComparison.OrdinalIgnoreCase) ? "" : "tradition")),
+        .. Any(Civics, "civic"),
+        .. Any(Origins, "origin"),
+    ];
 
     /// <summary>"Requires: Authoritarian or Militarist ethic · Galactic Administration"; empty when there are none.</summary>
-    public string Text
-    {
-        get
-        {
-            var parts = new List<string>();
-            if (Ethics.Count > 0) parts.Add(string.Join(" or ", Ethics) + " ethic");
-            parts.AddRange(Techs);
-            return parts.Count == 0 ? "" : "Requires: " + string.Join(" · ", parts);
-        }
-    }
+    public string Text => IsEmpty ? "" : "Requires: " + string.Join(" · ", Parts);
+
+    static IEnumerable<RequirementPart> Any(IReadOnlyList<string> names, string noun) => names.Count == 0 ? [] : [new RequirementPart(names, noun)];
 }
 
 /// <summary>
@@ -54,6 +66,9 @@ public static class TechnologiesView
 
     /// <summary>The most modifiers or techs a search shows.</summary>
     public const int MaxResults = 30;
+
+    /// <summary>The most variables a search shows: a mod often starts the names of all of its own the same way.</summary>
+    public const int MaxVariables = 100;
 
     /// <summary>The level the cost hint is for.</summary>
     public const int HintLevel = 10;
@@ -199,6 +214,57 @@ public static class TechnologiesView
         return tech with { Modifiers = list.Count == 0 ? null : list };
     }
 
+    /// <summary>The keys of the kind the tech requires (none when unset).</summary>
+    public static IReadOnlyList<string> Required(CustomTech tech, RequirementKind kind) => kind switch
+    {
+        RequirementKind.Perk => tech.Perks,
+        RequirementKind.Tradition => tech.Traditions,
+        RequirementKind.Civic => tech.Civics,
+        _ => tech.Origins,
+    } ?? [];
+
+    /// <summary>The tech with the requirement added last; the same tech when it has it already (any case).</summary>
+    public static CustomTech AddRequirement(CustomTech tech, RequirementKind kind, string key) =>
+        Required(tech, kind).Contains(key, StringComparer.OrdinalIgnoreCase) ? tech : WithRequired(tech, kind, [.. Required(tech, kind), key]);
+
+    /// <summary>The tech without the requirement (none left gives null).</summary>
+    public static CustomTech RemoveRequirement(CustomTech tech, RequirementKind kind, string key) =>
+        WithRequired(tech, kind, Required(tech, kind).Where(k => !string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList());
+
+    static CustomTech WithRequired(CustomTech tech, RequirementKind kind, IReadOnlyList<string> keys)
+    {
+        var list = keys.Count == 0 ? null : keys;
+        return kind switch
+        {
+            RequirementKind.Perk => tech with { Perks = list },
+            RequirementKind.Tradition => tech with { Traditions = list },
+            RequirementKind.Civic => tech with { Civics = list },
+            _ => tech with { Origins = list },
+        };
+    }
+
+    /// <summary>The tech with a variable change added last.</summary>
+    public static CustomTech AddVariable(CustomTech tech, string name, double value = 1) =>
+        tech with { Variables = [.. tech.Variables ?? [], new TechVariable(name, value)] };
+
+    /// <summary>The tech with the variable change at <paramref name="index"/> replaced; the same tech when there is none.</summary>
+    public static CustomTech SetVariable(CustomTech tech, int index, TechVariable variable)
+    {
+        var list = (tech.Variables ?? []).ToList();
+        if (index < 0 || index >= list.Count) return tech;
+        list[index] = variable;
+        return tech with { Variables = list };
+    }
+
+    /// <summary>The tech without the variable change at <paramref name="index"/> (none left gives null); the same tech when there is none.</summary>
+    public static CustomTech RemoveVariable(CustomTech tech, int index)
+    {
+        var list = (tech.Variables ?? []).ToList();
+        if (index < 0 || index >= list.Count) return tech;
+        list.RemoveAt(index);
+        return tech with { Variables = list.Count == 0 ? null : list };
+    }
+
     // ---- Display ----
 
     /// <summary>"Physics", "Society" or "Engineering"; another area as written.</summary>
@@ -259,9 +325,34 @@ public static class TechnologiesView
     /// <summary>The modifier's localised name, else its key.</summary>
     public static string ModifierName(string key, TechAddonCatalog catalog) => catalog.FindModifier(key)?.Name is { Length: > 0 } name ? name : key;
 
-    /// <summary>The first effect for a tech's card, with " / level" for repeatables; null without effects.</summary>
-    public static string? FirstEffect(CustomTech tech, TechAddonCatalog catalog) =>
-        tech.Modifiers is { Count: > 0 } modifiers ? Effect(modifiers[0], catalog) + (tech.Repeatable ? " / level" : "") : null;
+    /// <summary>
+    /// The first effect for a tech's card, with " / level" for repeatables: a modifier, else the text players see about the variables it
+    /// changes, else its first variable change; null without effects.
+    /// </summary>
+    public static string? FirstEffect(CustomTech tech, TechAddonCatalog catalog)
+    {
+        var perLevel = tech.Repeatable ? " / level" : "";
+        if (tech.Modifiers is { Count: > 0 } modifiers) return Effect(modifiers[0], catalog) + perLevel;
+        if (tech.Variables is not { Count: > 0 } variables) return null;
+        return tech.VariablesText.Trim() is { Length: > 0 } text ? text : VariableText(variables[0]) + perLevel;
+    }
+
+    /// <summary>"+1 can_ehof_supermassive", or "can_ehof_supermassive = 5" when it is set.</summary>
+    public static string VariableText(TechVariable variable) =>
+        variable.Set ? variable.Name + " = " + Signed(variable.Value).TrimStart('+') : Signed(variable.Value) + " " + variable.Name;
+
+    /// <summary>"ascension perk", "tradition", "civic" or "origin".</summary>
+    public static string RequirementNoun(RequirementKind kind) => kind switch
+    {
+        RequirementKind.Perk => "ascension perk",
+        RequirementKind.Tradition => "tradition",
+        RequirementKind.Civic => "civic",
+        _ => "origin",
+    };
+
+    /// <summary>"Requires ascension perks: needs all of", or "… needs one of" for civics and origins (see <see cref="AddonBuilder"/>).</summary>
+    public static string RequirementCaption(RequirementKind kind) =>
+        $"Requires {RequirementNoun(kind)}s: needs {(kind is RequirementKind.Perk or RequirementKind.Tradition ? "all" : "one")} of";
 
     /// <summary>
     /// A prerequisite by key (any case): the game's tech, else another custom tech than the one at <paramref name="self"/> (its name, else
@@ -275,10 +366,14 @@ public static class TechnologiesView
         return null;
     }
 
-    /// <summary>The names of the ethics (else keys) and prerequisites (see <see cref="FindPrerequisite"/>; unknown ones by key) of the tech at <paramref name="self"/>.</summary>
-    public static TechRequirements Requirements(CustomTech tech, IReadOnlyList<CustomTech> all, int self, TechAddonCatalog catalog) =>
-        new((tech.Ethics ?? []).Select(e => catalog.FindEthic(e)?.Name ?? e).ToList(),
-            (tech.Prerequisites ?? []).Select(p => FindPrerequisite(p, all, self, catalog)?.Name ?? p).ToList());
+    /// <summary>The names (else keys) of everything the tech at <paramref name="self"/> requires; for prerequisites see <see cref="FindPrerequisite"/>.</summary>
+    public static TechRequirements Requirements(CustomTech tech, IReadOnlyList<CustomTech> all, int self, TechAddonCatalog catalog)
+    {
+        List<string> Names(RequirementKind kind) => Required(tech, kind).Select(k => catalog.FindRequirement(kind, k)?.Name ?? k).ToList();
+        return new((tech.Ethics ?? []).Select(e => catalog.FindEthic(e)?.Name ?? e).ToList(),
+            (tech.Prerequisites ?? []).Select(p => FindPrerequisite(p, all, self, catalog)?.Name ?? p).ToList(),
+            Names(RequirementKind.Perk), Names(RequirementKind.Tradition), Names(RequirementKind.Civic), Names(RequirementKind.Origin));
+    }
 
     /// <summary>The badge of a tech's card: red (Error) when it has errors, yellow (Warning) when it only has warnings, none without issues.</summary>
     public static TechIssueLevel? Badge(IReadOnlyList<TechIssue> issues) =>
@@ -359,6 +454,28 @@ public static class TechnologiesView
         return new SearchResult<TechChoice>(matches.Take(max).ToList(), matches.Count);
     }
 
+    /// <summary>
+    /// The perks, traditions, civics or origins that match the search as in <see cref="SearchModifiers"/>, with words of the source's name last,
+    /// without the ones the tech requires already and the perks the game never offers; nothing for an empty search.
+    /// </summary>
+    public static SearchResult<RequirementInfo> SearchRequirements(TechAddonCatalog catalog, CustomTech tech, RequirementKind kind, string? search,
+        int max = MaxResults)
+    {
+        var chosen = Required(tech, kind).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Ranked(catalog.Requirements(kind).Where(r => !r.NeverOffered && !chosen.Contains(r.Key)), search, (q, r) => q.Rank(r.Key, r.Name, r.SourceName), max);
+    }
+
+    /// <summary>The variables whose name or source matches the search, best first as in <see cref="SearchRequirements"/>; nothing for an empty search.</summary>
+    public static SearchResult<VariableInfo> SearchVariables(TechAddonCatalog catalog, string? search, int max = MaxVariables) =>
+        Ranked(catalog.Variables, search, (q, v) => q.Rank(v.Name, null, v.SourceName), max);
+
+    static SearchResult<T> Ranked<T>(IEnumerable<T> items, string? search, Func<Query, T, int> rank, int max)
+    {
+        if (Query.Of(search) is not { } query) return new SearchResult<T>([], 0);
+        var matches = items.Select(i => (Item: i, Rank: rank(query, i))).Where(x => x.Rank >= 0).OrderBy(x => x.Rank).Select(x => x.Item).ToList();
+        return new SearchResult<T>(matches.Take(max).ToList(), matches.Count);
+    }
+
     static TechChoice Choice(CustomTech tech) => new(tech.Key, tech.Name.Trim().Length > 0 ? tech.Name : tech.Key, tech.Icon, Custom: true);
 
     static string Percent(double fraction)
@@ -368,10 +485,10 @@ public static class TechnologiesView
         return (percent > 0 ? "+" : Minus) + Math.Abs(percent).ToString("0.##", CultureInfo.InvariantCulture) + "%";
     }
 
-    // A search of keys and names: every word must be in the key or the name.
+    // A search of keys and names: every word must be in the key or the name (or the source, when one is given).
     sealed class Query
     {
-        /// <summary>How many ranks <see cref="Rank"/> gives to matches.</summary>
+        /// <summary>How many ranks <see cref="Rank"/> gives to matches of a key and name alone.</summary>
         public const int Ranks = 3;
 
         readonly string[] _words;
@@ -388,12 +505,18 @@ public static class TechnologiesView
         public static Query? Of(string? search) =>
             search?.Trim() is { Length: > 0 } text && new Query(text) is { _words.Length: > 0 } query ? query : null;
 
-        // 0: the key or name is the search; 1: it starts with it; 2: holds every word; -1: no match.
-        public int Rank(string key, string? name)
+        // 0: the key or name is the search; 1: it starts with it; 2: holds every word; 3: does so with the source; -1: no match.
+        public int Rank(string key, string? name, string? source = null)
         {
             name ??= "";
+            var needsSource = false;
             foreach (var word in _words)
-                if (!key.Contains(word, StringComparison.OrdinalIgnoreCase) && !name.Contains(word, StringComparison.OrdinalIgnoreCase)) return -1;
+            {
+                if (key.Contains(word, StringComparison.OrdinalIgnoreCase) || name.Contains(word, StringComparison.OrdinalIgnoreCase)) continue;
+                if (source?.Contains(word, StringComparison.OrdinalIgnoreCase) != true) return -1;
+                needsSource = true;
+            }
+            if (needsSource) return 3;
             if (key.Equals(_asKey, StringComparison.OrdinalIgnoreCase) || name.Equals(_asName, StringComparison.OrdinalIgnoreCase)) return 0;
             if (key.StartsWith(_asKey, StringComparison.OrdinalIgnoreCase) || name.StartsWith(_asName, StringComparison.OrdinalIgnoreCase)) return 1;
             return 2;
