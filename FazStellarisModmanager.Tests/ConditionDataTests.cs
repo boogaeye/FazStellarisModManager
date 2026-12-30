@@ -23,6 +23,8 @@ public sealed class ConditionDataTests : IDisposable
         _tmp.Write("base/common/technology/00.txt", """
             tech_a = { area = physics tier = 0 cost = 1 potential = { is_nomadic = no } }
             tech_b = { area = physics tier = 0 cost = 1 }
+            tech_script = { area = physics tier = 0 cost = 1 inline_script = { script = technology/repeatable } }
+            tech_script_too = { area = physics tier = 0 cost = 1 inline_script = technology/icon potential = { is_nomadic = no } }
             """);
         _tmp.Write("mod/common/graphical_culture/zz.txt", "mammalian_01 = { ship_kinds = { default_ship bio_ship } }\n");
         _tmp.Write("mod/common/species_classes/zz.txt", "MOD = { archetype = LITHOID }\nROBOT = { archetype = MACHINE }\n");
@@ -69,6 +71,14 @@ public sealed class ConditionDataTests : IDisposable
         Assert.Equal("is_nomadic", Assert.Single(data.TechPotential!.Invoke("TECH_A")!.Entries).Key);
         Assert.Empty(data.TechPotential("tech_b")!.Entries);
         Assert.Null(data.TechPotential("tech_c"));
+    }
+
+    [Fact]
+    public void Conditions_that_may_come_from_an_inline_script_are_not_known()
+    {
+        var data = TechDatabase.Build(_sources).ConditionData;
+        Assert.Null(data.TechPotential!("tech_script"));
+        Assert.Equal("is_nomadic", Assert.Single(data.TechPotential("tech_script_too")!.Entries).Key);
     }
 
     [Fact]

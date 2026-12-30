@@ -256,8 +256,11 @@ public sealed class AscensionPerksTests : IDisposable
             """);
         var perk = db.Perks[0];
         Assert.Equal(["✗ Technology: Beta"], Lines(AscensionPerks.Requirements(perk, db, Facts(techs: ["tech_c"]))));
-        Assert.Equal(["✗ If Some trigger", "  ✗ Technology: Delta", "✓ Otherwise", "  ✓ Ascension perk: Plain"],
+        // Whether a branch applies isn't known here: what it asks for is only settled when it is met anyway.
+        Assert.Equal(["? If Some trigger", "  ✗ Technology: Delta", "✓ Otherwise", "  ✓ Ascension perk: Plain"],
             Lines(AscensionPerks.Requirements(perk, db, Facts(perks: ["ap_plain"]))));
+        Assert.Equal(["✓ If Some trigger", "  ✓ Technology: Delta", "? Otherwise", "  ✗ Ascension perk: Plain"],
+            Lines(AscensionPerks.Requirements(perk, db, Facts(techs: ["tech_d"]))));
         Assert.Equal(["If Technology: Gamma", "  Technology: Beta", "If Some trigger", "  Technology: Delta", "Otherwise", "  Ascension perk: Plain"],
             Lines(AscensionPerks.Requirements(perk, db, null)));
     }

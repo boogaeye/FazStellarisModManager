@@ -6,7 +6,8 @@ namespace FazStellarisModmanager.Core.Conditions;
 /// <summary>
 /// What the game and mod files say that conditions depend on. <see cref="Constants"/>: script constants (@name, without the @);
 /// <see cref="ShipCategories"/>: graphical culture to its ship_kinds; <see cref="Archetypes"/>: species class to archetype;
-/// <see cref="TechPotential"/>: a technology's "Available when", an empty block when it has none and null when there is no such technology.
+/// <see cref="TechPotential"/>: a technology's "Available when", an empty block when it has none and null when it isn't known
+/// (no such technology, or an inline script may bring it).
 /// Lookups ignore case. Whatever is missing makes a condition undecided.
 /// </summary>
 public sealed record ConditionData(

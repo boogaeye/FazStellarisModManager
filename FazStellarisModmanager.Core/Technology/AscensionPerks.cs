@@ -318,7 +318,9 @@ public static class AscensionPerks
                 var lines = List(contents);
                 // The only branch that applies is asked like any other requirement.
                 if (holds == Truth.True && list.Count == 0) return lines;
-                if (lines.Count > 0) list.Add(new PerkRequirement(limits.Count == 0 ? "Otherwise" : "If " + Describe(limits), Mark(contents), lines));
+                // Whether this branch applies isn't known (an earlier one may): met only when what it asks for is.
+                Truth? mark = Mark(contents) is { } met ? met == Truth.True ? Truth.True : Truth.Unknown : null;
+                if (lines.Count > 0) list.Add(new PerkRequirement(limits.Count == 0 ? "Otherwise" : "If " + Describe(limits), mark, lines));
                 if (holds == Truth.True) break;
             }
             return list;

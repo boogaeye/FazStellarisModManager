@@ -22,6 +22,7 @@ public class ConditionStandingTests
         is_rocky = { is_archetype = LITHOID }
         is_furry = { is_species_class = MAM }
         has_two = { check_variable = { which = my_var value = 2 } }
+        is_regular_empire = { is_country_type = default }
         """);
 
     // tech_free has no "Available when"; loop_a and loop_b ask for each other.

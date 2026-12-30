@@ -258,30 +258,21 @@ public sealed class ConditionEvaluator(ConditionData data)
         _ => null,
     };
 
-    static Truth? OfCountry(string trigger, Operand v, EmpireFacts f)
+    // Only the game's own triggers: is_regular_empire, is_gestalt and the like are scripted triggers that mods redefine.
+    static Truth? OfCountry(string trigger, Operand v, EmpireFacts f) => trigger switch
     {
-        bool Type(string type) => type.Equals(f.CountryType, StringComparison.OrdinalIgnoreCase);
-        bool Authority(string authority) => authority.Equals(f.Authority, StringComparison.OrdinalIgnoreCase);
-        return trigger switch
-        {
-            "has_technology" => v.In(f.Techs),
-            "has_country_flag" => v.In(f.Flags),
-            "has_ascension_perk" => v.In(f.Perks),
-            "has_tradition" => v.In(f.Traditions),
-            "has_ethic" => v.In(f.Ethics),
-            "has_civic" or "has_valid_civic" => v.In(f.Civics),
-            "has_origin" => v.Key(v.Is(f.Origin)),
-            "has_authority" => v.Key(v.Is(f.Authority)),
-            "is_country_type" => v.Key(v.Is(f.CountryType)),
-            "is_fallen_empire" => v.Flag(Type("fallen_empire") || Type("awakened_fallen_empire")),
-            "is_regular_empire" => v.Flag(Type("default")),
-            "is_machine_empire" => v.Flag(Authority("auth_machine_intelligence")),
-            "is_hive_empire" => v.Flag(Authority("auth_hive_mind")),
-            "is_gestalt" => v.Flag(Authority("auth_machine_intelligence") || Authority("auth_hive_mind")),
-            "is_ai" => v.Flag(!f.IsPlayer),
-            _ => null,
-        };
-    }
+        "has_technology" => v.In(f.Techs),
+        "has_country_flag" => v.In(f.Flags),
+        "has_ascension_perk" => v.In(f.Perks),
+        "has_tradition" => v.In(f.Traditions),
+        "has_ethic" => v.In(f.Ethics),
+        "has_civic" or "has_valid_civic" => v.In(f.Civics),
+        "has_origin" => v.Key(v.Is(f.Origin)),
+        "has_authority" => v.Key(v.Is(f.Authority)),
+        "is_country_type" => v.Key(v.Is(f.CountryType)),
+        "is_ai" => v.Flag(!f.IsPlayer),
+        _ => null,
+    };
 
     Truth? OfStanding(string trigger, Operand v, EmpireFacts f, CountryStanding s) => trigger switch
     {

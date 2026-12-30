@@ -282,7 +282,7 @@ public sealed class TechDatabase
             progress?.Report("Reading job swaps…");
             loc.Jobs = JobSwaps.From(CommonDefinitions.Load(sources, "common/pop_jobs", warnings, ct));
             loc.ScriptedTriggers = scriptedTriggers = CommonDefinitions.Load(sources, "common/scripted_triggers", warnings, ct);
-            var potentials = defs.ToDictionary(kv => kv.Key, kv => kv.Value.Def.Block.GetBlock("potential") ?? new PdxBlock(), StringComparer.OrdinalIgnoreCase);
+            var potentials = defs.ToDictionary(kv => kv.Key, kv => Potential(kv.Value.Def.Block), StringComparer.OrdinalIgnoreCase);
             conditionData = ConditionData.From(sources, scriptedTriggers,
                 globals.Where(kv => !argued.Contains(kv.Key)).ToDictionary(StringComparer.OrdinalIgnoreCase), potentials.GetValueOrDefault, warnings, ct);
 
@@ -351,6 +351,10 @@ public sealed class TechDatabase
             dependents.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.Order(StringComparer.Ordinal).ToList(), StringComparer.OrdinalIgnoreCase),
             warnings, sourceNames, unlocks, sprites, grants, scriptedTriggers, conditionData, loc, grantFiles.Library, AscensionPerks.Build(grantFiles, grants, techs, loc, globals));
     }
+
+    // A technology's conditions; null when an inline script, which isn't read here, may bring them.
+    static PdxBlock? Potential(PdxBlock tech) =>
+        tech.GetBlock("potential") ?? (tech.Entries.Any(e => e.Key.Equals("inline_script", StringComparison.OrdinalIgnoreCase)) ? null : new PdxBlock());
 
     static Dictionary<string, FileWinner> Winners(IReadOnlyList<ContentSource> sources, string folder, bool topLevelOnly)
     {
