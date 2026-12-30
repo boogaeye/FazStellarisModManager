@@ -13,6 +13,22 @@ public class LiveFilterTests
         [new SavePlayer("Host", 0), new SavePlayer("Guest", 1)],
         [C(0, 1, [1, 2], ["t0"]), C(1, 2, [0], ["t1", "t2"]), C(2, 3, [0], ["t9"]), C(3, 4, [], ["t3"])]);
 
+    static readonly CountryStanding Standing = new("mammalian_01", false, new Dictionary<string, double> { ["v"] = 1 }, ["p"], [], false, false, false, false, false, "MAM", ["m"]);
+
+    [Fact]
+    public void Standing_is_sent_for_the_own_country_only()
+    {
+        var s = S();
+        s = s with { Countries = s.Countries.Select(c => c with { Standing = Standing }).ToList() };
+        foreach (var sharing in Enum.GetValues<ResourceSharing>())
+        {
+            var f = LiveFilter.For(s, viewerId: 1, sharing);
+            Assert.Same(Standing, f.Countries.Single(c => c.Id == 1).Standing);
+            Assert.All(f.Countries.Where(c => c.Id != 1), c => Assert.Null(c.Standing));
+        }
+        Assert.Null(LiveFilter.TechOnly(s, 1).Countries.Single().Standing);
+    }
+
     [Fact]
     public void Viewer_gets_own_country_in_full_others_trimmed_unknowns_blank()
     {

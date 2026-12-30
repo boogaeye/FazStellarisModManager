@@ -94,7 +94,8 @@ public sealed record SaveCountry(
     IReadOnlyList<string>? Flags = null,
     IReadOnlyList<string>? Ethics = null,
     IReadOnlyDictionary<string, ResourceAmounts>? Resources = null,
-    CountryBudget? Budget = null);
+    CountryBudget? Budget = null,
+    CountryStanding? Standing = null);
 
 /// <summary>
 /// What the Live Game tab knows about one save. TechOnly snapshots (<see cref="SaveReader.ReadTechs"/>,

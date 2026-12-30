@@ -15,7 +15,7 @@ public static class GamestateScanner
     {
         "name", "adjective", "flag", "variables", "relations_manager", "tech_status",
         "government", "traditions", "ascension_perks", "active_policies", "edicts", "timed_modifier", "relics", "owned_leaders",
-        "flags", "ethos",
+        "flags", "ethos", "policy_flags", "crisis_progression", "subjects",
     };
 
     // Ids a country's roster is built from (see AttachRosters).
@@ -65,9 +65,24 @@ public static class GamestateScanner
         }
         var playerIds = players.Select(p => p.CountryId).ToHashSet();
         AttachRosters(data, countries, refs, playerIds, sections);
+        var galactic = BuildCommunity(community, resolutionTypes);
         for (var i = 0; i < countries.Count; i++)
-            if (!playerIds.Contains(countries[i].Id)) countries[i] = countries[i] with { Budget = null };
-        return (players, countries, BuildCommunity(community, resolutionTypes),
+        {
+            var c = countries[i];
+            var leads = galactic?.Leader == c.Id;
+            countries[i] = !playerIds.Contains(c.Id) ? c with { Budget = null, Standing = null }
+                : c.Standing is { } s ? c with
+                {
+                    Standing = s with
+                    {
+                        IsCustodian = leads && galactic is { Empire: false },
+                        IsEmperor = leads && galactic is { Empire: true },
+                        Megastructures = megas.TryGetValue(c.Id, out var owned) ? owned : [],
+                    },
+                }
+                : c;
+        }
+        return (players, countries, galactic,
             megas.ToDictionary(e => e.Key, e => (IReadOnlyList<string>)e.Value), globalFlags);
     }
 
@@ -221,9 +236,13 @@ public static class GamestateScanner
 
         var speciesIds = wanted.Select(id => refs[id].FounderSpecies).OfType<long>().ToHashSet();
         var traits = new Dictionary<long, List<string>>();
+        var classes = new Dictionary<long, string>();
         if (sections.TryGetValue("species_db", out var sp))
-            ForEachEntry(data, sp, speciesIds, (id, _, nested) => traits[id] = nested.GetValueOrDefault("traits")?
-                .Where(t => t.Key == "trait").Select(t => t.Value).ToList() ?? [], "traits");
+            ForEachEntry(data, sp, speciesIds, (id, f, nested) =>
+            {
+                traits[id] = nested.GetValueOrDefault("traits")?.Where(t => t.Key == "trait").Select(t => t.Value).ToList() ?? [];
+                if (f.GetValueOrDefault("class") is { } speciesClass) classes[id] = speciesClass;
+            }, "traits");
 
         for (var i = 0; i < countries.Count; i++)
         {
@@ -238,6 +257,7 @@ public static class GamestateScanner
                     councilors,
                     factions.GetValueOrDefault(c.Id) ?? [],
                     rf.FounderSpecies is { } s && traits.TryGetValue(s, out var t) ? t : []),
+                Standing = c.Standing is { } standing && rf.FounderSpecies is { } founder ? standing with { FounderClass = classes.GetValueOrDefault(founder) } : c.Standing,
             };
         }
     }
@@ -485,7 +505,29 @@ public static class GamestateScanner
             Flags: flags,
             Ethics: ethics,
             Resources: Resources(stock, income, expenses),
-            Budget: hasBudget ? new CountryBudget(income, expenses) : null);
+            Budget: hasBudget ? new CountryBudget(income, expenses) : null,
+            Standing: Standing(f, b));
+    }
+
+    // The part of a standing written in the country itself; the rest is filled in once the whole save has been read.
+    static CountryStanding Standing(Dictionary<string, string> f, Dictionary<string, PdxBlock> b)
+    {
+        // Event variables set on the country, which are numbers.
+        var variables = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in b.GetValueOrDefault("variables")?.Entries ?? [])
+            if (e.Value is string s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) variables[e.Key] = number;
+        // The id of another object; the game writes "none" as the highest 32-bit number.
+        bool Has(string key) => Long(f.GetValueOrDefault(key)) is { } id && id != uint.MaxValue;
+        return new CountryStanding(
+            f.GetValueOrDefault("graphical_culture"),
+            f.GetValueOrDefault("is_nomadic") == "yes",
+            variables,
+            b.GetValueOrDefault("policy_flags")?.StringItems.ToList() ?? [],
+            b.GetValueOrDefault("crisis_progression")?.Entries.Where(e => e.Key == "level" && e.Value is string).Select(e => (string)e.Value).ToList() ?? [],
+            Has("overlord"),
+            b.GetValueOrDefault("subjects")?.StringItems.Any() == true,
+            Has("federation"),
+            IsCustodian: false, IsEmperor: false, FounderClass: null, Megastructures: []);
     }
 
     static Dictionary<string, ResourceAmounts> Resources(Dictionary<string, double> stock, List<BudgetLine> income, List<BudgetLine> expenses)
