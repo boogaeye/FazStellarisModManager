@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path publish/* -DestinationPath FazStellarisModManager-win-x64.zip
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: FazStellarisModManager-win-x64.zip
           generate_release_notes: true
